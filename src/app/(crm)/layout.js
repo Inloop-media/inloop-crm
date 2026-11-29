@@ -19,7 +19,22 @@ import { requirementCounts } from "@/lib/requirements";
 import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { listFeeds } from "@/lib/leads";
-import { canAssign, canAssignTasks, canCreateLead, canSeeAssets, canSeeLibrary, canManageTeam, canSeeBrands, canSeeBriefs, canSeeCalendar, canSeeLeads, canUseBots, isMaker, isStrategist } from "@/lib/permissions";
+import {
+  canAssign,
+  canAssignTasks,
+  canCreateLead,
+  canSeeAssets,
+  canSeeLibrary,
+  canManageTeam,
+  canSeeBrands,
+  canSeeBriefs,
+  canSeeCalendar,
+  canSeeLeads,
+  canUseBots,
+  canUseLeadBots,
+  isMaker,
+  isStrategist,
+} from "@/lib/permissions";
 import { ROLES } from "@/lib/constants";
 
 /** Work waiting on this member: open briefs for strategists, commercials for admin / ops. */
@@ -60,7 +75,10 @@ export default async function CrmLayout({ children }) {
   // Everything the sidebar counts, fetched at the same time (one after another made every click slow)
   const brandUnread = async () => {
     const { data } = await db().from("brands").select("id");
-    const unread = await unreadCounts((data || []).map((b) => b.id), me.id).catch(() => ({}));
+    const unread = await unreadCounts(
+      (data || []).map((b) => b.id),
+      me.id,
+    ).catch(() => ({}));
     return Object.values(unread).reduce((n, c) => n + c, 0);
   };
   const [tasksCount, feeds, dmCount, reqs, briefCount, brandMsgs, feedbackCount, theme, celebrations, announcements, leadCount] = await Promise.all([
@@ -98,6 +116,7 @@ export default async function CrmLayout({ children }) {
   }
   // Bots run on their own, apart from the lead flow
   const bots = canUseBots(me) ? [{ href: "/bots", label: "CRL bot", icon: "sparkle" }] : [];
+  if (canUseLeadBots(me)) bots.push({ href: "/bots/linkedin", label: "LinkedIn leads", icon: "leads" });
   const admin = [];
   if (feeds.length) admin.push({ href: "/updates", label: "Updates", icon: "slack", badge: feeds.reduce((n, g) => n + g.unread, 0) });
   if (canManageTeam(me)) admin.push({ href: "/team", label: "Team", icon: "team" });

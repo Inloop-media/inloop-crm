@@ -66,6 +66,8 @@ export const isDevManager = (me) => (me.ledGroups || []).some((g) => g.kind === 
 export const canSeeAssets = (me) => isStaff(me) || isSales(me) || isSalesHead(me) || isOpsHead(me) || inGroupKind(me, "development");
 /** Bots tab (CRL bot on its own, outside leads): admin and the development heads. */
 export const canUseBots = (me) => isAdmin(me) || isDevManager(me);
+/** Lead bots (LinkedIn…): the bot people and whoever adds leads (admin / ops, the sales head). */
+export const canUseLeadBots = (me) => canUseBots(me) || canCreateLead(me);
 export const canManageAssets = (me) => isStaff(me) || isSalesHead(me) || isDevManager(me);
 export const canAssignTasks = (me) => isStaff(me) || isExecHead(me) || headsTeam(me);
 /** The employee works on their own tasks; heads / staff see all of them. */

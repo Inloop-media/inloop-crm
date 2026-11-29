@@ -5,6 +5,7 @@ import { OPEN_TASK } from "@/lib/constants";
 import { workerAuthorised } from "@/lib/worker-auth";
 import { runReminders } from "@/lib/reminders";
 import { calendarReminders } from "@/lib/calendarReminders";
+import { linkedinCron } from "@/lib/linkedinBot";
 
 const HOUR = 3600 * 1000;
 
@@ -35,24 +36,42 @@ export async function GET(request) {
   const iso = (t) => new Date(t).toISOString();
 
   const digests = await runReminders(now);
+  const linkedin = await linkedinCron().catch((e) => ({ linkedin: String(e?.message || e) }));
   const digestsOn = digests.morning !== "skipped (run migration 014)" && digests.evening !== "skipped (run migration 014)" && digests.followUps !== "skipped (run migration 014)";
 
   const [{ data: soon, error }, { data: late }] = await Promise.all([
-    db().from("tasks").select(TASK_FIELDS).in("status", OPEN_TASK).is("due_soon_notified_at", null).gt("due_at", iso(now)).lte("due_at", iso(now + 24 * HOUR)),
-    db().from("tasks").select(TASK_FIELDS).in("status", OPEN_TASK).lt("due_at", iso(now)).or(`overdue_notified_at.is.null,overdue_notified_at.lt.${iso(now - 20 * HOUR)}`),
+    db()
+      .from("tasks")
+      .select(TASK_FIELDS)
+      .in("status", OPEN_TASK)
+      .is("due_soon_notified_at", null)
+      .gt("due_at", iso(now))
+      .lte("due_at", iso(now + 24 * HOUR)),
+    db()
+      .from("tasks")
+      .select(TASK_FIELDS)
+      .in("status", OPEN_TASK)
+      .lt("due_at", iso(now))
+      .or(`overdue_notified_at.is.null,overdue_notified_at.lt.${iso(now - 20 * HOUR)}`),
   ]);
   if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
 
   for (const t of soon || []) {
     await notifyTask([t.assignee_id], t, "Due soon", `Due ${inHours(new Date(t.due_at).getTime() - now)}.`);
-    await db().from("tasks").update({ due_soon_notified_at: iso(now) }).eq("id", t.id);
+    await db()
+      .from("tasks")
+      .update({ due_soon_notified_at: iso(now) })
+      .eq("id", t.id);
   }
   for (const t of digestsOn ? [] : late || []) {
     const days = Math.max(1, Math.floor((now - new Date(t.due_at).getTime()) / (24 * HOUR)));
     const late = days === 1 ? "The due date has passed." : `Overdue by ${days} days.`;
     await notifyTask([t.assignee_id], t, "Overdue", late);
     if (t.assigned_by && t.assigned_by !== t.assignee_id) await notifyTask([t.assigned_by], t, `Overdue (${t.assignee?.name || "unassigned"})`, late);
-    await db().from("tasks").update({ overdue_notified_at: iso(now) }).eq("id", t.id);
+    await db()
+      .from("tasks")
+      .update({ overdue_notified_at: iso(now) })
+      .eq("id", t.id);
   }
-  return Response.json({ ok: true, dueSoon: (soon || []).length, overdue: digestsOn ? 0 : (late || []).length, ...digests });
+  return Response.json({ ok: true, dueSoon: (soon || []).length, overdue: digestsOn ? 0 : (late || []).length, ...digests, ...linkedin });
 }
