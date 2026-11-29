@@ -43,6 +43,13 @@ async function get(url, init = {}, timeout = 120000) {
 /** Government bodies register projects too — they don't hire agencies this way. */
 export const GOVT = /\b(development authority|authority|awas|parishad|nigam|nagar palika|housing board|hsvp|huda|government|govt|yeida|gnida|cooperative|hudco|urban development corporation)\b/i;
 
+/**
+ * Big, well-known developers — they already have big agencies, so they're left out. Matched on the builder and
+ * the project name (L&T builds as "International Green Scapes", Prateek as "Nymphea Infrastructure"…).
+ */
+export const BIG_BUILDERS =
+  /\b(dlf|m3m|godrej|emaar|l ?& ?t|larsen|experion|signature ?global|signatureglobal|sobha|tata (?:housing|realty)|mahindra|lodha|macrotech|adani|birla|prestige|brigade|max estates|smart ?world|central park|bptp|elan|whiteland|krisumi|hero (?:realty|homes)|ats|ace (?:group|divino|starlit|parkway|hanei|terra|city)|gaursons|gaurs|mahagun|prateek|county group|eldeco|omaxe|puri (?:constructions|diplomatic)|bestech|tribeca|trump|conscient|vatika|ireo|tarc|anant raj|paras buildtech|raheja|ambience group|shapoorji|oberoi|puravankara|ashiana|bharti realty|supertech|amrapali|jaypee|unitech|ansal|bhutani|crc group|gulshan homz|sikka group|exotica housing|tulip infratech|silverglades|india ?bulls|indiabulls|sunteck|kolte|dosti|hiranandani|rustomjee|kalpataru|piramal|runwal|k ?raheja)\b/i;
+
 /* ------------------------------ UP ------------------------------ */
 
 const UP = "https://www.up-rera.in/";
@@ -167,6 +174,33 @@ export async function hrDetail(url) {
     phone2: mobile && landline && mobile !== landline ? landline : "",
     website: /^pan\b/i.test(web) ? "" : web,
     submitted: day(pick(/Submission Date : ([\d-]{10})/i))?.toISOString() || null,
-    type: /group housing|residential|plotted|affordable/i.test(t.slice(0, 20000)) ? "Residential" : /commercial/i.test(t.slice(0, 20000)) ? "Commercial" : "",
+    ...hrKind(t),
   };
 }
+
+/** What a Haryana project builds, from its planned spending on apartments / shops / plots (and the unit count). */
+function hrKind(t) {
+  const spend = { Apartments: 0, Shops: 0, Plots: 0 };
+  for (const m of t.matchAll(/\b(Apartments|Shops|Plots) \| ((?:[\d.]+ \| )*[\d.]+)(?= \| |$)/g)) spend[m[1]] += m[2].split(" | ").reduce((a, n) => a + (Number(n) || 0), 0);
+  const units = [...t.matchAll(/Apartment\/Shops\/Other Buildings \| [\d.]+ \| (\d+) \| \d+/g)].reduce((a, m) => a + Number(m[1]), 0);
+  const plots = Number((t.match(/Number of plots in the project \|(?: [\d.]+ \|)*? Total \| (\d+)/) || [])[1]) || 0;
+  const total = spend.Apartments + spend.Shops + spend.Plots;
+  let type = "";
+  if (total > 0) {
+    const big = Object.entries(spend)
+      .filter(([, v]) => v / total >= 0.25)
+      .map(([k]) => k);
+    type = big.length > 1 ? "Mixed" : { Apartments: "Residential", Shops: "Commercial", Plots: "Plotted" }[big[0]];
+  } else if (plots > 0) type = "Plotted";
+  return { type, units: plots || units || 0 };
+}
+
+/** A guess from the project's name when the form doesn't say. */
+export const typeFromName = (name) =>
+  /\b(business|square|mall|plaza|market|arcade|office|it park|cyber|hub|centre|center|commercial|retail|walk|galleria|tower[s]? one)\b/i.test(name)
+    ? "Commercial"
+    : /\b(plots?|colony|township)\b/i.test(name)
+      ? "Plotted"
+      : /\b(villas?|homes|residency|residences|apartments|heights|enclave|floors|estate|greens|bungalows|retreat|vista)\b/i.test(name)
+        ? "Residential"
+        : "";

@@ -58,7 +58,7 @@ export function ReraCard({ p, canLead }) {
           <div className="text-[15px] font-medium">{x.project || p.headline}</div>
           <div className="text-[12.5px] text-muted">
             {p.name}
-            <span className="text-faint"> · {[p.location, x.type].filter(Boolean).join(" · ")}</span>
+            <span className="text-faint"> · {[p.location, x.type, x.units ? `${x.units} units` : ""].filter(Boolean).join(" · ")}</span>
           </div>
         </div>
         <span className="shrink-0 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11.5px] font-medium text-emerald-600 dark:text-emerald-400">

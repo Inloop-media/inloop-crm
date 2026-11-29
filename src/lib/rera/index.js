@@ -1,20 +1,28 @@
 import "server-only";
 // Real-estate bot: twice a week (and on "Check now") it reads the UP and Haryana RERA registers, keeps the
-// projects registered in the last ~60 days in Noida, Ghaziabad, Gurugram and Faridabad (not government bodies),
+// projects registered in the last ~60 days in Noida, Ghaziabad, Gurugram and Faridabad (not government bodies or
+// the big developers, who have big agencies already),
 // opens each new one's public page for the builder's email and phone, and adds it to Prospects (bot = 'rera').
 // In India a project can't be advertised before RERA registration — so this is the week its marketing starts.
 import { db } from "@/lib/supabase/server";
 import { pushTo } from "@/lib/push";
 import { leadListeners } from "@/lib/linkedinBot";
-import { GOVT, faridabadNew, gurugramNew, hrDetail, upDetail, upNew } from "@/lib/rera/scrape";
+import { BIG_BUILDERS, GOVT, faridabadNew, gurugramNew, hrDetail, typeFromName, upDetail, upNew } from "@/lib/rera/scrape";
 
 export const CITIES = ["Noida", "Ghaziabad", "Gurugram", "Faridabad"];
 export const MIGRATION = "Run migration 042_rera_bot.sql in Supabase first.";
 const BUDGET_MS = 270e3; // stay inside the 300 s function limit
 
+/** Residential / Commercial / Plotted / Mixed: UP's list says it; for Haryana the form's planned spending does (a name like "Business Square" wins). */
+const kindOf = (p, d) => {
+  const byName = typeFromName(p.project);
+  return byName === "Commercial" || byName === "Plotted" ? byName : p.type || d.type || byName;
+};
+
 function toProspect(p, d, runId) {
+  const type = kindOf(p, d);
   const lines = [
-    `${p.project} — ${p.city}${d.type || p.type ? ` · ${d.type || p.type}` : ""}`,
+    `${p.project} — ${p.city}${type ? ` · ${type}` : ""}${d.units ? ` · ${d.units} units` : ""}`,
     `RERA no.: ${p.reg} (${p.source})`,
     p.registered ? `Registered: ${new Date(p.registered).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}` : "",
     p.completion ? `Completion: ${p.completion}` : "",
@@ -26,7 +34,7 @@ function toProspect(p, d, runId) {
     bot: "rera",
     external_id: p.reg.slice(0, 200),
     name: p.builder.slice(0, 200),
-    headline: `${p.project} · ${p.city}${d.type || p.type ? ` · ${d.type || p.type}` : ""}`.slice(0, 400),
+    headline: `${p.project} · ${p.city}${type ? ` · ${type}` : ""}`.slice(0, 400),
     profile_url: p.url.slice(0, 1000),
     post_url: p.url.slice(0, 1000),
     post_text: lines.join("\n").slice(0, 5000),
@@ -34,7 +42,7 @@ function toProspect(p, d, runId) {
     email: (d.email || "").slice(0, 200),
     phone: (d.phone || "").replace(/\s+/g, "").slice(0, 40),
     location: p.city,
-    extra: { project: p.project, reg: p.reg, source: p.source, type: d.type || p.type || "", website: d.website || "", phone2: d.phone2 || "", completion: p.completion || "" },
+    extra: { project: p.project, reg: p.reg, source: p.source, type, units: d.units || 0, website: d.website || "", phone2: d.phone2 || "", completion: p.completion || "" },
     run_id: runId,
   };
 }
@@ -55,7 +63,7 @@ export async function scanRera(runId) {
   try {
     const lists = await Promise.allSettled([upNew(), gurugramNew(), faridabadNew()]);
     lists.forEach((r, i) => r.status === "rejected" && errors.push(`${["UP", "Gurugram", "Faridabad"][i]}: ${r.reason?.message || r.reason}`));
-    const found = lists.flatMap((r) => (r.status === "fulfilled" ? r.value : [])).filter((p) => !GOVT.test(p.builder));
+    const found = lists.flatMap((r) => (r.status === "fulfilled" ? r.value : [])).filter((p) => !GOVT.test(p.builder) && !BIG_BUILDERS.test(`${p.builder} ${p.project}`));
     // Skip the ones we already have
     const regs = found.map((p) => p.reg.slice(0, 200));
     const { data: have } = regs.length ? await db().from("prospects").select("external_id").eq("bot", "rera").in("external_id", regs) : { data: [] };
