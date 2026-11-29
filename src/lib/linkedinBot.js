@@ -12,6 +12,8 @@ const ACTOR = "harvestapi~linkedin-post-search";
 const API = "https://api.apify.com/v2";
 export const PRICE_PER_POST = 0.002; // USD, free plan
 export const MIGRATION = "Run migration 041_linkedin_bot.sql in Supabase first.";
+/** "Run now" waits this long after the last search (it would only read the same posts again). */
+export const GAP_HOURS = 6;
 export const hasToken = () => Boolean(process.env.APIFY_TOKEN);
 
 export const DEFAULTS = {
@@ -116,6 +118,16 @@ export async function startLinkedinRun(byId = null, { auto = false } = {}) {
   if (!keywords.length) return { ok: false, error: "Add at least one keyword." };
   const { data: running } = await db().from("lead_bot_runs").select("id").eq("bot", "linkedin").eq("status", "running").limit(1);
   if (running?.length) return { ok: false, error: "A search is already running — wait for it to finish." };
+  // Searching again soon after just reads (and pays for) the same posts
+  if (!auto) {
+    const { data: last } = await db().from("lead_bot_runs").select("created_at").eq("bot", "linkedin").neq("status", "failed").order("created_at", { ascending: false }).limit(1);
+    const since = last?.[0] ? Date.now() - new Date(last[0].created_at).getTime() : Infinity;
+    if (since < GAP_HOURS * 3600e3) {
+      const m = Math.round(since / 60000);
+      const ago = m < 60 ? `${m} min` : `${Math.round(m / 60)}h`;
+      return { ok: false, error: `Already searched ${ago} ago — it'd read the same posts again. New posts come in by tomorrow.` };
+    }
+  }
 
   const input = { searchQueries: keywords, maxPosts: Math.min(Math.max(Number(cfg.maxPosts) || 15, 1), 100), postedLimit: cfg.since || "24h", sortBy: "date", profileScraperMode: "short" };
   const cap = Math.min(Math.max(Number(cfg.cap) || 0.5, 0.05), 5);
@@ -134,7 +146,7 @@ export async function startLinkedinRun(byId = null, { auto = false } = {}) {
 }
 
 /** Who hears about new prospects: admin / ops and the sales heads. */
-async function listeners() {
+export async function leadListeners() {
   const [{ data: staff }, groups] = await Promise.all([db().from("members").select("id").in("role", ["admin", "ops"]).eq("active", true), listGroups()]);
   const heads = groups.filter((g) => g.kind === "sales").flatMap(headIdsOf);
   return [...new Set([...(staff || []).map((m) => m.id), ...heads])];
@@ -180,7 +192,7 @@ export async function syncLinkedinRuns() {
         })
         .eq("id", r.id);
       if (fresh.length) {
-        await pushTo(await listeners(), {
+        await pushTo(await leadListeners(), {
           title: `💼 ${fresh.length} new LinkedIn ${fresh.length === 1 ? "lead" : "leads"}`,
           body: `${fresh
             .slice(0, 3)

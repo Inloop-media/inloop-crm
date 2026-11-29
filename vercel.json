@@ -10,6 +10,10 @@
     {
       "path": "/api/cron/tasks",
       "schedule": "30 13 * * *"
+    },
+    {
+      "path": "/api/cron/rera",
+      "schedule": "30 4 * * 1,4"
     }
   ]
 }
