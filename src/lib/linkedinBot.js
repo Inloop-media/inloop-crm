@@ -47,15 +47,29 @@ export async function linkedinConfig() {
 
 /* ------------------------------ Filter ------------------------------ */
 
-// Someone asking for help…
-const ASK =
-  /\b(looking for|look(?:ing)? out for|in search of|searching for|seeking|need(?:ed|s)?|require[sd]?|want(?:ed)?|hiring|recommend(?:ation)?s?|suggest(?:ion)?s?|referrals?|anyone (?:know|have|recommend)|can anyone|who can|help me find)\b/i;
-// …and not someone selling their own services
+// Someone asking for help — and the ask is about what we do (within a few words): "looking for a … agency",
+// "need a social media manager", "can anyone recommend a website developer"…
+const WHAT =
+  "(?:agency|agencies|studio|freelancer|partner|developer|designer|social media|smm|marketing|marketer|website|web ?site|web (?:design|development)|branding|brand identity|logo|seo|performance|ads|video editor|content creator|content writer|creatives?)";
+const ASK = new RegExp(
+  `\\b(?:looking for|look(?:ing)? out for|in search of|searching for|seeking|need(?:ed|s)?|require[sd]?|want(?:ed)?|hiring|recommend(?:ation)?s?|suggest(?:ion)?s?|referrals?|anyone (?:know|have|recommend)|can anyone|who can|help me find)\\b[^.?!\\n]{0,60}?\\b${WHAT}`,
+  "i",
+);
+// …and not someone selling their own services, thanking a client, or sharing an article
 const OFFER =
-  /\b(we offer|we provide|we deliver|we specialize|our services|our agency|our team (?:can|will)|i help|we help|i offer|i provide|dm (?:me|us) (?:for|to)|hire me|available for (?:freelance|work|new|projects)|open to work|check out (?:my|our)|my portfolio|book a (?:free )?call|let'?s connect if|i'?m a (?:freelance|designer|developer|marketer)|i am a (?:freelance|designer|developer|marketer)|we'?re an? (?:agency|studio))\b/i;
+  /\b(we offer|we provide|we deliver|we specialize|our services|our agency|our team (?:can|will)|i help|we help|let me help|i offer|i provide|i can help|dm (?:me|us)(?: for| to| now)?|inbox (?:me|us)|hire me|available for (?:freelance|work|new|projects)|open to work|check out (?:my|our)|my portfolio|book a (?:free )?(?:call|consultation)|let'?s connect if|i'?m a (?:freelance|designer|developer|marketer|digital)|i am a (?:freelance|designer|developer|marketer|digital)|we'?re an? (?:agency|studio)|for choosing|ready to grow|grow your business|package|free audit|limited budget|starting at|per month only|link in (?:bio|comments)|let'?s understand|what'?s the difference|difference between|here'?s how|tips to|key takeaways)\b/i;
+// …and not a job opening (part-time / full-time hire, internship, send your CV) — we want clients, not jobs
+const JOB =
+  /\b(part[- ]?time|full[- ]?time|internship|intern\b|job (?:opening|role|post)|it'?s a (?:part|full)|vacancy|vacancies|salary|stipend|ctc|lpa|per hour|hourly|send (?:your )?(?:cv|resume)|share (?:your )?(?:cv|resume)|apply (?:now|here|at|via)|how to apply|years? of experience|yrs? exp|responsible for\s*:|responsibilities|requirements\s*:|qualifications|job description|jd\b|we'?re hiring|we are hiring|#hiring|#jobs?|open (?:role|position)s?|position\s*:|role\s*:|work from home|wfh|remote (?:job|role|position)|candidates?)\b/i;
+
+/** "Need a designer? Need a video editor? Need ads?" — a list of needs is an ad, not someone asking. */
+const salesList = (t) => (t.match(/\bneed (?:a|an|someone)\b[^?\n]{0,40}\?/gi) || []).length >= 2;
 
 /** Is this post someone asking for an agency / website / marketing (not someone selling)? */
-export const isAsk = (text) => ASK.test(text || "") && !OFFER.test(text || "");
+export const isAsk = (text) => {
+  const t = String(text || "");
+  return ASK.test(t) && !OFFER.test(t) && !JOB.test(t) && !salesList(t);
+};
 
 const cleanUrl = (u) => String(u || "").split("?")[0];
 
