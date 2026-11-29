@@ -355,7 +355,6 @@ export default function TaskView({ task, head, mine, leadCheck = false, people =
               {head && !mine && !leadCheck && task.with_lead && <p className="rounded-xl bg-panel-2 px-3 py-2.5 text-center text-[12.5px] text-muted">With the team lead for a check first — it comes to your To check once they approve.</p>}
               {head && !mine && !leadCheck && !task.with_lead && task.status !== "on_hold" && <ReviewPanel task={task} people={people} />}
               {head && mine && ["completed", "ready", "client_rejected", "sent_to_client"].includes(task.status) && <ReviewPanel task={task} people={people} />}
-              {head && !mine && OPEN_TASK.includes(task.status) && <p className="text-center text-[12px] text-muted">{task.assignee?.name.split(" ")[0] || "They"} is on it — you&apos;ll be notified when it&apos;s submitted.</p>}
               {mine && waitingRaw.length > 0 && (
                 <p className="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">
                   <Icon name="clock" size={14} className="mt-0.5 shrink-0" />

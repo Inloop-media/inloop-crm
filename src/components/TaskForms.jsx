@@ -212,7 +212,11 @@ export function HoldPanel({ task, heldBy = "" }) {
   if (!OPEN_TASK.includes(task.status)) return null;
   if (!open)
     return (
-      <button type="button" onClick={() => setOpen(true)} className="flex items-center gap-1.5 self-start text-[13px] text-muted hover:text-ink">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[13px] font-medium text-amber-600 transition hover:bg-amber-500/20 dark:text-amber-400"
+      >
         <Icon name="clock" size={14} /> Put on hold
       </button>
     );
