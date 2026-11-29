@@ -47,17 +47,17 @@ export async function linkedinConfig() {
 
 /* ------------------------------ Filter ------------------------------ */
 
-// Someone asking for help — and the ask is about what we do (within a few words): "looking for a … agency",
-// "need a social media manager", "can anyone recommend a website developer"…
-const WHAT =
-  "(?:agency|agencies|studio|freelancer|partner|developer|designer|social media|smm|marketing|marketer|website|web ?site|web (?:design|development)|branding|brand identity|logo|seo|performance|ads|video editor|content creator|content writer|creatives?)";
+// Someone asking for an agency (within a few words): "looking for a digital marketing agency", "can anyone
+// recommend a branding studio"… Posts asking for one person (a social media manager, a developer) are left out.
+const WHAT = "(?:agency|agencies|studio|studios|firm|production house)";
+("(?:agency|agencies|studio|freelancer|partner|developer|designer|social media|smm|marketing|marketer|website|web ?site|web (?:design|development)|branding|brand identity|logo|seo|performance|ads|video editor|content creator|content writer|creatives?)");
 const ASK = new RegExp(
   `\\b(?:looking for|look(?:ing)? out for|in search of|searching for|seeking|need(?:ed|s)?|require[sd]?|want(?:ed)?|hiring|recommend(?:ation)?s?|suggest(?:ion)?s?|referrals?|anyone (?:know|have|recommend)|can anyone|who can|help me find)\\b[^.?!\\n]{0,60}?\\b${WHAT}`,
   "i",
 );
 // …and not someone selling their own services, thanking a client, or sharing an article
 const OFFER =
-  /\b(we offer|we provide|we deliver|we specialize|our services|our agency|our team (?:can|will)|i help|we help|let me help|i offer|i provide|i can help|dm (?:me|us)(?: for| to| now)?|inbox (?:me|us)|hire me|available for (?:freelance|work|new|projects)|open to work|check out (?:my|our)|my portfolio|book a (?:free )?(?:call|consultation)|let'?s connect if|i'?m a (?:freelance|designer|developer|marketer|digital)|i am a (?:freelance|designer|developer|marketer|digital)|we'?re an? (?:agency|studio)|for choosing|ready to grow|grow your business|package|free audit|limited budget|starting at|per month only|link in (?:bio|comments)|let'?s understand|what'?s the difference|difference between|here'?s how|tips to|key takeaways)\b/i;
+  /\b(we offer|we provide|we deliver|we specialize|our services|our agency|our team (?:can|will)|i help|we help|let me help|i offer|i provide|i can help|dm (?:me|us)(?: for| to| now)?|inbox (?:me|us)|hire me|available for (?:freelance|work|new|projects)|open to work|check out (?:my|our)|my portfolio|book a (?:free )?(?:call|consultation)|let'?s connect if|i'?m a (?:freelance|designer|developer|marketer|digital)|i am a (?:freelance|designer|developer|marketer|digital)|we'?re an? (?:agency|studio)|for choosing|ready to grow|grow your business|package|free audit|limited budget|starting at|per month only|link in (?:bio|comments)|looking for the best|top \\d+|best [^.]{0,30} agencies|for your (?:business|brand|clinic|company|startup)|your business|let'?s understand|what'?s the difference|difference between|here'?s how|tips to|key takeaways)\b/i;
 // …and not a job opening (part-time / full-time hire, internship, send your CV) — we want clients, not jobs
 const JOB =
   /\b(part[- ]?time|full[- ]?time|internship|intern\b|job (?:opening|role|post)|it'?s a (?:part|full)|vacancy|vacancies|salary|stipend|ctc|lpa|per hour|hourly|send (?:your )?(?:cv|resume)|share (?:your )?(?:cv|resume)|apply (?:now|here|at|via)|how to apply|years? of experience|yrs? exp|responsible for\s*:|responsibilities|requirements\s*:|qualifications|job description|jd\b|we'?re hiring|we are hiring|#hiring|#jobs?|open (?:role|position)s?|position\s*:|role\s*:|work from home|wfh|remote (?:job|role|position)|candidates?)\b/i;
@@ -65,10 +65,22 @@ const JOB =
 /** "Need a designer? Need a video editor? Need ads?" — a list of needs is an ad, not someone asking. */
 const salesList = (t) => (t.match(/\bneed (?:a|an|someone)\b[^?\n]{0,40}\?/gi) || []).length >= 2;
 
-/** Is this post someone asking for an agency / website / marketing (not someone selling)? */
-export const isAsk = (text) => {
+// The person themselves (or their client) needs one — not a story, a listicle or an ad
+const GENUINE =
+  /(?:\b(?:we|i|we'?re|i'?m|we are|i am|our (?:client|company|brand|startup|team|business|firm)|one of our clients|my (?:client|company|brand|startup|business))\s+(?:is |are |am )?(?:currently |actively |urgently )?(?:looking|searching|seeking|in search|in need|need|require|want)|\b(?:can|could|does|do) (?:anyone|anybody|someone|you)\b|\bany(?:one)? (?:recommend|suggest)|\brecommendations?\b|\bplease (?:recommend|suggest)|\bsuggest (?:me )?(?:a|an|some|good|any)\b|^\W*(?:looking|searching) for (?:a|an)\b)/im;
+// "Looking for a digital marketing agency?" — a question to the reader is an ad
+const RHETORICAL = new RegExp(`\\b(?:looking for|need|searching for|want|struggling to find)\\b[^.?!\\n]{0,60}?\\b${WHAT}[^.?!\\n]*\\?`, "i");
+// Profiles that sell marketing themselves (their own headline says so)
+const SELLER =
+  /(digital marketing|marketing (?:specialist|consultant|expert|strategist|manager|agency|professional)|performance marketing|media buyer|social media (?:manager|marketer|specialist|strategist)|\bseo\b|ads (?:specialist|expert|manager)|meta ads|google ads|growth (?:marketer|hacker|partner)|web (?:developer|designer)|full[- ]?stack|ui\/?ux|graphic designer|video editor|creative (?:strategist|director)|content (?:creator|strategist)|brand strateg|gtm|agency (?:owner|founder)|founder (?:of|@|at) [^|]*(?:media|digital|marketing|studio|agency|creative)|\bagency\b)/i;
+
+/** Is this post someone asking for an agency (not someone selling, a story, an article or a job)? */
+export const isAsk = (text, headline = "") => {
   const t = String(text || "");
-  return ASK.test(t) && !OFFER.test(t) && !JOB.test(t) && !salesList(t);
+  if (!ASK.test(t) || !GENUINE.test(t)) return false;
+  if (OFFER.test(t) || JOB.test(t) || salesList(t)) return false;
+  if (RHETORICAL.test(t) && !/\b(?:can|could|does) (?:anyone|anybody)|\bany(?:one)? (?:recommend|suggest)/i.test(t)) return false;
+  return !SELLER.test(String(headline || ""));
 };
 
 const cleanUrl = (u) => String(u || "").split("?")[0];
@@ -145,7 +157,7 @@ export async function syncLinkedinRuns() {
       const list = Array.isArray(items) ? items : [];
       const posts = list.filter((i) => (i.type || "post") === "post" && i.content);
       const keep = posts
-        .filter((i) => isAsk(i.content))
+        .filter((i) => isAsk(i.content, i.author?.info))
         .map((i) => toProspect(i, r.id))
         .filter((p) => p.external_id);
       let fresh = [];
