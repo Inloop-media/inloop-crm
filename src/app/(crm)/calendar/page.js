@@ -9,7 +9,7 @@ import { requireMember } from "@/lib/auth";
 import { listBrands } from "@/lib/brands";
 import { listMakers } from "@/lib/tasks";
 import { calendarLock, calendarLocks, loadItems, loadPlans, monthLabel, planProgress, shiftMonth, validMonth } from "@/lib/calendar";
-import { canAssignTasks, canEditCalendar, canSeeCalendar, canLockCalendar, canDeleteCalendar, canSetPlan } from "@/lib/permissions";
+import { canAssignTasks, canEditCalendar, canSeeBrands, canSeeCalendar, canLockCalendar, canDeleteCalendar, canSetPlan } from "@/lib/permissions";
 
 export const metadata = { title: "Content calendar" };
 
@@ -67,7 +67,7 @@ export default async function CalendarPage({ searchParams }) {
           {!brand && <p className="mt-1 text-sm text-muted">{view ? "Each brand's monthly deliverables. Pick a brand to plan its posts." : "Every brand's posts in one calendar. Click a day to see what's going out."}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {brand && (
+          {brand && canSeeBrands(me) && (
             <Link href={`/brands/${brand.id}`} className="btn-ghost btn-sm">
               <Icon name="brand" size={13} /> Brand
             </Link>

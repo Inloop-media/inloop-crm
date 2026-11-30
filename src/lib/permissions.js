@@ -81,7 +81,9 @@ export const canReviewTask = (me, t) => isStaff(me) || t.assigned_by === me.id |
 export const isSocial = (me) => inGroupKind(me, "social");
 // Content calendar: the strategists build it, heads / staff can too; the social team sees it (read-only) to post
 export const canEditCalendar = (me) => isStaff(me) || isExecHead(me) || isStrategist(me);
-export const canSeeCalendar = (me) => canEditCalendar(me) || isSocial(me);
+/** Team lead of the designers or video editors (Ananya): sees what's planned (read-only). */
+export const isCreativeLead = (me) => (me.leadGroups || []).some((g) => g.kind === "design" || g.kind === "video");
+export const canSeeCalendar = (me) => canEditCalendar(me) || isSocial(me) || isCreativeLead(me);
 /** Marking a client-approved calendar post as posted: the social team and staff. */
 export const canPostContent = (me) => isStaff(me) || isSocial(me);
 /**
