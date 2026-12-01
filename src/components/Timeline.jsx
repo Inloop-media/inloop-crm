@@ -87,6 +87,8 @@ export const describe = (e) => {
           Added another {e.data?.kind === "email" ? "email" : "number"}: <span className="text-ink">{e.data?.value}</span>
         </>
       );
+    case "details":
+      return "Project details updated";
     case "needs":
       return (
         <>

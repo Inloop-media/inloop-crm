@@ -14,7 +14,7 @@ export const EVENT = {
   created: (d) => `gave it to ${d.to || "—"}`,
   edited: (d) => {
     if (d.to) return d.forwarded ? `passed it on to ${d.to}` : `reassigned it to ${d.to}`;
-    const L = { title: "title", brief: "brief", kind: "type", priority: "priority", due_at: "due date" };
+    const L = { title: "title", brief: "brief", notes: "notes", kind: "type", priority: "priority", due_at: "due date" };
     const what = (d.fields || []).map((f) => L[f]).filter(Boolean);
     return what.length ? `changed the ${what.join(", ").replace(/, ([^,]*)$/, " and $1")}` : "changed the details";
   },
@@ -288,6 +288,17 @@ export default function TaskView({ task, head, mine, leadCheck = false, people =
           )}
 
           {raws.length > 0 && <RawFiles raws={raws} />}
+
+          {task.notes && (
+            <section className="rounded-[22px] border border-amber-500/30 bg-amber-500/[0.07] p-6">
+              <p className="flex items-center gap-2 text-[14px] font-semibold text-amber-600 dark:text-amber-400">
+                <Icon name="brief" size={15} /> Notes
+              </p>
+              <p className="mt-2 whitespace-pre-wrap break-words text-[14.5px] leading-relaxed">
+                <Linkify text={task.notes} />
+              </p>
+            </section>
+          )}
 
           {(task.brief || refs.length > 0) && (
             <Card title="Brief">

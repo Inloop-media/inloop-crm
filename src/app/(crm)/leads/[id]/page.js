@@ -1,4 +1,3 @@
-import Linkify from "@/components/Linkify";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Icon from "@/components/Icon";
@@ -14,6 +13,7 @@ import Timeline from "@/components/Timeline";
 import FollowUp from "@/components/FollowUp";
 import LeadContacts from "@/components/LeadContacts";
 import DeleteLead from "@/components/DeleteLead";
+import LeadDetails from "@/components/LeadDetails";
 import LeadNeeds from "@/components/LeadNeeds";
 import { requireMember } from "@/lib/auth";
 import { getLead, listAssignees, listGuests, listMembers, openLeadCounts } from "@/lib/leads";
@@ -23,6 +23,7 @@ import {
   canAssign,
   canBookDiscovery,
   canBookProposal,
+  canCreateLead,
   canEnterCommercials,
   canOnboard,
   canSetNeeds,
@@ -197,14 +198,9 @@ export default async function LeadPage({ params }) {
             </div>
           </div>
         )}
-        {lead.details && (
+        {(lead.details || canCreateLead(me)) && (
           <div className="relative px-6 pb-6 sm:px-8 sm:pb-8">
-            <div className="tint-lavender rounded-2xl p-5">
-              <div className="text-xs font-medium text-ink/60">Project details</div>
-              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">
-                <Linkify text={lead.details} />
-              </p>
-            </div>
+            <LeadDetails leadId={lead.id} details={lead.details} canEdit={canCreateLead(me)} />
           </div>
         )}
       </section>

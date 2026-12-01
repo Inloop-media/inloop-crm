@@ -349,6 +349,11 @@ export default function MasterCalendar({ month, brands, items }) {
                                 {i.creative_brief || i.caption}
                               </p>
                             )}
+                            {i.notes && (
+                              <p className="mt-1 line-clamp-2 text-[11px] text-amber-600 dark:text-amber-400">
+                                Notes: {i.notes}
+                              </p>
+                            )}
                           </li>
                         );
                       })}

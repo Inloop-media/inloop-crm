@@ -1,11 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { brandFolders, driveConnection, postFolders } from "@/lib/drive";
 import { pingLive } from "@/lib/live";
 import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { getBrand } from "@/lib/brands";
+import { logTask, notifyTask } from "@/lib/tasks";
 import { createTask } from "@/app/(crm)/tasks/actions";
 import { PLAN_KINDS, TASK_KINDS, platformValue } from "@/lib/constants";
 import { canDeleteCalendar, canEditCalendar, canLockCalendar, canSetPlan, canAssignTasks } from "@/lib/permissions";
@@ -114,6 +116,7 @@ export async function saveCalendarItem(input) {
         .from("tasks")
         .update({ title: row.title.slice(0, 160) })
         .eq("id", item.task_id);
+    if (row.notes !== (item.notes || "")) await notesChanged(me, item);
     refresh(item.brand_id);
     return { ok: true, id: item.id };
   }
@@ -134,6 +137,31 @@ export async function saveCalendarItem(input) {
   if (error) return { ok: false, error: friendly(error) };
   refresh(brand.id);
   return { ok: true, id: data.id };
+}
+
+/** A post's notes changed after it was given out: it's on the task's history and the person doing it is told. */
+async function notesChanged(me, item) {
+  if (!item.task_id) return;
+  const { data: task } = await db().from("tasks").select("id, title, kind, status, assignee_id, brand:brands(name)").eq("id", item.task_id).maybeSingle();
+  if (!task) return;
+  await logTask(task.id, me.id, "edited", { fields: ["notes"] });
+  revalidatePath(`/tasks/${task.id}`);
+  if (task.status !== "done" && task.assignee_id && task.assignee_id !== me.id) after(() => notifyTask([task.assignee_id], task, "📝 Notes updated", `${me.name.split(" ")[0]} changed the notes — tap to read them.`));
+}
+
+/** Only the notes of a post. Works while the calendar is locked — notes don't change the plan. */
+export async function saveCalendarNotes(id, notes) {
+  const me = await requireMember();
+  if (!canEditCalendar(me) && !canAssignTasks(me)) return { ok: false, error: "You can't write notes here." };
+  const item = await loadItem(id);
+  if (!item) return { ok: false, error: "Not found." };
+  const text = str(notes, 4000);
+  if (text === (item.notes || "")) return { ok: true };
+  const { error } = await db().from("calendar_items").update({ notes: text, updated_at: new Date().toISOString() }).eq("id", item.id);
+  if (error) return { ok: false, error: error.message };
+  await notesChanged(me, item);
+  refresh(item.brand_id);
+  return { ok: true };
 }
 
 /** Drag to another day. */
@@ -184,29 +212,29 @@ export async function clearCalendarMonth(brandId, month) {
   return { ok: true, deleted: count || 0 };
 }
 
-/** Head: turn a calendar item into a task for someone (the task's brief is the caption + notes). */
-export async function assignCalendarItem(id, { assignee_id, due_at, brief, priority, folders = [] }) {
+/** Head: turn a calendar item into a task for someone (the task's brief is the written brief; the notes show on the task by themselves). */
+export async function assignCalendarItem(id, { assignee_id, due_at, brief, references = [], priority, folders = [] }) {
   const me = await requireMember();
   if (!canAssignTasks(me)) return { ok: false, error: "Only execution heads and admins assign tasks." };
   const item = await loadItem(id);
   if (!item) return { ok: false, error: "Not found." };
   if (item.task_id) return { ok: false, error: "This one already has a task." };
-  const text =
-    str(brief, 8000) ||
-    [
-      // The sheet's own columns (Content Pillar, Hook…) first, as they were in the sheet
-      ...(Array.isArray(item.extra) ? item.extra : []).filter((x) => x?.value).map((x) => `${x.label}: ${x.value}`),
-      item.creative_brief && `Creative brief:\n${item.creative_brief}`,
-      item.creative_direction && `Creative direction:\n${item.creative_direction}`,
-      item.caption_direction && `Caption direction:\n${item.caption_direction}`,
-      item.caption && `Content copy:\n${item.caption}`,
-      item.cta_objective && `CTA objective: ${item.cta_objective}`,
-      (item.refs || []).length && `References:\n${item.refs.join("\n")}`,
-      item.notes && `Notes:\n${item.notes}`,
-      `Goes out: ${item.publish_on}`,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+  // What was typed while assigning comes first, then everything planned on the calendar
+  const refs = [...new Set([...(Array.isArray(references) ? references : []).map((r) => str(r, 500)).filter(Boolean).slice(0, 20), ...(item.refs || [])])];
+  const text = [
+    str(brief, 4000),
+    // The sheet's own columns (Content Pillar, Hook…) first, as they were in the sheet
+    ...(Array.isArray(item.extra) ? item.extra : []).filter((x) => x?.value).map((x) => `${x.label}: ${x.value}`),
+    item.creative_brief && `Creative brief:\n${item.creative_brief}`,
+    item.creative_direction && `Creative direction:\n${item.creative_direction}`,
+    item.caption_direction && `Caption direction:\n${item.caption_direction}`,
+    item.caption && `Content copy:\n${item.caption}`,
+    item.cta_objective && `CTA objective: ${item.cta_objective}`,
+    refs.length && `References:\n${refs.join("\n")}`,
+    `Goes out: ${item.publish_on}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const res = await createTask(item.brand_id, { title: item.title, kind: item.kind, assignee_id, due_at, brief: text, priority });
   if (!res.ok) return res;
   await db().from("calendar_items").update({ task_id: res.id, updated_at: new Date().toISOString() }).eq("id", id);

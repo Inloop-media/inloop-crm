@@ -125,6 +125,7 @@ export async function postingKit(itemId) {
       caption: item.caption || "",
       caption_direction: item.caption_direction || "",
       cta: item.cta_objective || "",
+      notes: item.notes || "",
       status: item.status,
       posted_at: item.posted_at || null,
       post_url: item.post_url || "",

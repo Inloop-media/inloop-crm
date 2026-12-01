@@ -24,7 +24,7 @@ export function normalizeLead(l = {}) {
     service: c(l.service, 200),
     budget: c(l.budget, 100),
     source: LEAD_SOURCES.includes(l.source) ? l.source : "manual",
-    details: c(l.details, 4000),
+    details: c(l.details, Infinity),
   };
 }
 

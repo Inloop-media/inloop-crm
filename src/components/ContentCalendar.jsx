@@ -12,9 +12,11 @@ import MonthGrid, { todayKey } from "@/components/MonthGrid";
 import CalendarImport from "@/components/CalendarImport";
 import { PersonSelect, PrioritySelect } from "@/components/TaskForms";
 import { RawToggle } from "@/components/RawRequest";
+import TaskFilesField, { uploadTaskFiles } from "@/components/TaskFilesField";
+import NotesBox from "@/components/NotesBox";
 import PostKit from "@/components/PostKit";
 import { requestRaw } from "@/app/(crm)/tasks/actions";
-import { assignCalendarItem, clearCalendarMonth, deleteCalendarItem, moveCalendarItem, saveCalendarItem, savePlan, setCalendarLock } from "@/app/(crm)/calendar/actions";
+import { assignCalendarItem, clearCalendarMonth, deleteCalendarItem, moveCalendarItem, saveCalendarItem, saveCalendarNotes, savePlan, setCalendarLock } from "@/app/(crm)/calendar/actions";
 import WorkBar from "@/components/WorkBar";
 import { Avatar } from "@/components/ui";
 import { bucketOf, countBuckets } from "@/lib/workStatus";
@@ -65,7 +67,7 @@ function Chip({ i, onOpen, draggable }) {
         e.dataTransfer.effectAllowed = "move";
       }}
       onClick={() => onOpen(i)}
-      title={`${i.title} · ${st.label}`}
+      title={`${i.title} · ${st.label}${i.notes ? ` · Notes: ${i.notes.slice(0, 200)}` : ""}`}
       className={`group/chip flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-[11px] leading-tight transition hover:brightness-125 ${i.status === "posted" ? "opacity-60" : ""}`}
       style={{ background: `color-mix(in srgb, ${KIND_COLOR[i.kind] || "#94a3b8"} 15%, transparent)` }}
     >
@@ -74,6 +76,7 @@ function Chip({ i, onOpen, draggable }) {
         {taskKindLabel(i.kind)}
       </span>
       <span className={`min-w-0 flex-1 truncate ${i.status === "posted" ? "line-through" : ""}`}>{i.title}</span>
+      {i.notes && <Icon name="brief" size={11} className="shrink-0 text-amber-500" />}
     </button>
   );
 }
@@ -186,7 +189,7 @@ function PlanCard({ brandId, month, monthName, plan, progress, canPlan }) {
 
 /* ------------------------------ Item drawer ------------------------------ */
 
-function Drawer({ item, brandId, people, canEdit, canAssign, canDelete = false, onClose }) {
+function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete = false, onClose }) {
   const { pending, error, run } = useRun();
   const isNew = !item.id;
   const [f, setF] = useState({
@@ -210,6 +213,7 @@ function Drawer({ item, brandId, people, canEdit, canAssign, canDelete = false, 
   // Columns from the imported sheet that have no field of their own (Content Pillar, Hook…), under the sheet's names
   const [extra, setExtra] = useState(oldExtra.filter((x) => !REF_COL.test(String(x.label).trim())));
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const [savedNotes, setSavedNotes] = useState(item.notes || "");
   const [who, setWho] = useState("");
   const [raw, setRaw] = useState(null); // needs raw photos / footage from Production first
   const twoDaysBefore = (() => {
@@ -222,6 +226,12 @@ function Drawer({ item, brandId, people, canEdit, canAssign, canDelete = false, 
   const [dueTime, setDueTime] = useState("19:00");
   const [priority, setPriority] = useState("medium");
   const [folders, setFolders] = useState([]); // extra Drive folders for the task (its own post folder is automatic)
+  // What New task has too: an extra brief, reference links and files, for this task
+  const [brief, setBrief] = useState(null); // null = tucked away
+  const [links, setLinks] = useState([]);
+  const [files, setFiles] = useState([]);
+  const [uploading, setUploading] = useState("");
+  const [given, setGiven] = useState(false);
   const st = itemState(item);
 
   useEffect(() => {
@@ -229,6 +239,20 @@ function Drawer({ item, brandId, people, canEdit, canAssign, canDelete = false, 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  // Notes stay open while the calendar is locked: they don't change the plan
+  const notesBox = (
+    <NotesBox
+      value={f.notes}
+      saved={savedNotes}
+      onChange={(v) => setF((x) => ({ ...x, notes: v }))}
+      onSave={isNew ? undefined : () => run(() => saveCalendarNotes(item.id, f.notes), () => setSavedNotes(f.notes))}
+      canWrite={canNote}
+      hasTask={Boolean(item.task)}
+      pending={pending}
+    />
+  );
+  const assigning = !isNew && !item.task && canAssign;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -290,7 +314,7 @@ function Drawer({ item, brandId, people, canEdit, canAssign, canDelete = false, 
                 </div>
               </div>
             ))}
-            {CALENDAR_FIELDS.map((c) => (
+            {CALENDAR_FIELDS.filter((c) => c.id !== "notes").map((c) => (
               <div key={c.id}>
                 <label className="label">{c.label}</label>
                 {c.rows > 1 ? (
@@ -357,6 +381,8 @@ function Drawer({ item, brandId, people, canEdit, canAssign, canDelete = false, 
             </div>
           </fieldset>
 
+          {!assigning && notesBox}
+
           {!isNew && (
             <section className="well flex flex-col gap-3 p-4">
               <h3 className="text-xs font-medium text-muted">{item.task ? "Task" : "Give it to a designer / editor"}</h3>
@@ -382,6 +408,38 @@ function Drawer({ item, brandId, people, canEdit, canAssign, canDelete = false, 
                     <input type="time" aria-label="Due time" className="field w-auto" value={dueTime} onChange={(e) => setDueTime(e.target.value)} />
                     <PrioritySelect value={priority} onChange={setPriority} />
                   </div>
+                  <div className="flex flex-col gap-3 py-2">
+                    {brief === null ? (
+                      <button type="button" onClick={() => setBrief("")} className="flex items-center gap-1.5 self-start text-[13px] text-muted hover:text-ink">
+                        <Icon name="plus" size={13} /> Add a brief (copy, sizes, what to make)
+                      </button>
+                    ) : (
+                      <div>
+                        <label htmlFor="cal-brief" className="label">
+                          Brief
+                        </label>
+                        <textarea id="cal-brief" className="field resize-y" rows={4} maxLength={4000} placeholder="Copy, sizes, what to make…" value={brief} onChange={(e) => setBrief(e.target.value)} autoFocus />
+                      </div>
+                    )}
+                    {notesBox}
+                    <div className="flex flex-col gap-2">
+                      {links.length > 0 && <span className="label !mb-0">References</span>}
+                      {links.map((l, i) => (
+                        <div key={i} className="flex items-center gap-2">
+                          <input className="field" value={l} maxLength={500} onChange={(e) => setLinks(links.map((x, j) => (j === i ? e.target.value : x)))} onKeyDown={(e) => e.key === "Enter" && e.preventDefault()} placeholder="Paste a link (Instagram, Pinterest, Drive…) or a note" autoFocus={!l} />
+                          <button type="button" onClick={() => setLinks(links.filter((_, j) => j !== i))} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line text-muted hover:text-rose-400" aria-label="Remove reference">
+                            <Icon name="x" size={13} />
+                          </button>
+                        </div>
+                      ))}
+                      {links.length < 20 && (
+                        <button type="button" onClick={() => setLinks([...links, ""])} className="flex items-center gap-1.5 self-start text-[13px] text-muted hover:text-ink">
+                          <Icon name="plus" size={13} /> {links.length ? "Add another reference" : "Add references (links)"}
+                        </button>
+                      )}
+                    </div>
+                    <TaskFilesField files={files} setFiles={setFiles} />
+                  </div>
                   <RawToggle value={raw} onChange={setRaw} kind={f.kind} who={people.find((p) => p.id === who)?.name.split(" ")[0]} brandId={brandId} />
                   <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
                     <span className="flex items-center gap-1.5 text-[12px] font-medium">
@@ -395,20 +453,28 @@ function Drawer({ item, brandId, people, canEdit, canAssign, canDelete = false, 
                   </div>
                   <button
                     type="button"
-                    disabled={!who || pending || (raw && (!raw.assignee_id || !raw.brief.trim()))}
+                    disabled={!who || pending || given || (raw && (!raw.assignee_id || !raw.brief.trim()))}
                     onClick={() =>
                       run(async () => {
-                        const r = await assignCalendarItem(item.id, { assignee_id: who, due_at: due ? `${due}T${dueTime || "19:00"}` : due, priority, folders });
-                        if (!r.ok || !raw) return r;
-                        const q = await requestRaw(r.taskId, raw);
-                        return q.ok ? r : { ok: false, error: `Task given, but the Production request didn't go: ${q.error} — ask from the task page.` };
+                        // Notes typed but not saved yet go along with the task
+                        if (f.notes.trim() !== savedNotes.trim()) {
+                          const n = await saveCalendarNotes(item.id, f.notes);
+                          if (!n.ok) return n;
+                        }
+                        const r = await assignCalendarItem(item.id, { assignee_id: who, due_at: due ? `${due}T${dueTime || "19:00"}` : due, priority, folders, brief: brief || "", references: links });
+                        if (!r.ok) return r;
+                        setGiven(true);
+                        const q = raw ? await requestRaw(r.taskId, raw) : { ok: true };
+                        const up = await uploadTaskFiles(r.taskId, files, setUploading);
+                        if (q.ok && up.ok) return r;
+                        return { ok: false, error: [!q.ok && `Task given, but the Production request didn't go: ${q.error} — ask from the task page.`, !up.ok && up.error].filter(Boolean).join(" ") };
                       }, onClose)
                     }
                     className="btn-primary btn-sm self-start"
                   >
-                    <Icon name="tasks" size={13} /> {raw ? "Assign + ask Production" : "Assign as task"}
+                    <Icon name="tasks" size={13} /> {given && !pending ? "Assigned" : uploading || (pending ? "Assigning…" : raw ? "Assign + ask Production" : "Assign as task")}
                   </button>
-                  <p className="text-[11px] text-muted">The whole brief (direction, copy, references) goes into the task.</p>
+                  <p className="text-[11px] text-muted">The whole brief (direction, copy, references) and the notes go into the task.</p>
                 </div>
               ) : (
                 <p className="text-xs text-muted">Not assigned yet — the CBOs assign it to a designer or editor.</p>
@@ -418,7 +484,7 @@ function Drawer({ item, brandId, people, canEdit, canAssign, canDelete = false, 
           {!isNew && (item.task || item.status === "posted") && (
             <section className="well flex flex-col gap-3 p-4">
               <h3 className="text-xs font-medium text-muted">Posting</h3>
-              <PostKit itemId={item.id} />
+              <PostKit itemId={item.id} showNotes={false} />
             </section>
           )}
           {error && <p className="text-xs text-rose-400">{error}</p>}
@@ -783,7 +849,7 @@ export default function ContentCalendar({ brand, month, monthName, items: initia
             ))}
           </nav>
           {canEdit && canDelete && items.length > 0 && <ClearMonth brandId={brand.id} month={month} monthName={monthName} count={items.length} />}
-          {canEdit && <CalendarImport brand={brand} month={month} monthName={monthName} />}
+          {canEdit && <CalendarImport canDrop={!open} brand={brand} month={month} monthName={monthName} />}
           {canEdit && (
             <button onClick={() => add(todayKey().startsWith(month) ? todayKey() : `${month}-01`)} className="btn-primary btn-sm">
               <Icon name="plus" size={13} /> Add post
@@ -855,7 +921,7 @@ export default function ContentCalendar({ brand, month, monthName, items: initia
         )}
       </section>
 
-      {open && <Drawer key={open.id || open.publish_on} item={open} brandId={brand.id} people={people} canEdit={canEdit} canAssign={canAssign} canDelete={canEdit && canDelete} onClose={() => setOpen(null)} />}
+      {open && <Drawer key={open.id || open.publish_on} item={open} brandId={brand.id} people={people} canEdit={canEdit} canNote={mayEdit || canAssign} canAssign={canAssign} canDelete={canEdit && canDelete} onClose={() => setOpen(null)} />}
     </div>
   );
 }

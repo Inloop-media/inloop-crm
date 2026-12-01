@@ -4,6 +4,7 @@
 // where and when it goes out, and "Mark as posted" (with the post's link). Once posted it says who and when.
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Linkify from "@/components/Linkify";
 import Icon from "@/components/Icon";
 import { getPostingKit, markPosted, unmarkPosted } from "@/app/(crm)/tasks/actions";
 
@@ -54,7 +55,7 @@ function FileTile({ f, n }) {
 }
 
 /** `itemId` — the calendar post. `compact` hides the header (the post panel already shows the title). */
-export default function PostKit({ itemId, compact = false }) {
+export default function PostKit({ itemId, compact = false, showNotes = true }) {
   const router = useRouter();
   const [state, setState] = useState(null);
   const [error, setError] = useState("");
@@ -235,6 +236,16 @@ export default function PostKit({ itemId, compact = false }) {
           </div>
           {caption && <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed">{caption}</p>}
           {item.cta && <p className="mt-2 text-[12px] text-muted">CTA: {item.cta}</p>}
+        </div>
+      )}
+
+      {/* On the calendar's own panel the notes are already shown above */}
+      {showNotes && item.notes && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.07] p-3.5">
+          <span className="text-[12px] font-medium text-amber-600 dark:text-amber-400">Notes</span>
+          <p className="mt-1 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed">
+            <Linkify text={item.notes} />
+          </p>
         </div>
       )}
 

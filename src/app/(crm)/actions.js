@@ -264,7 +264,7 @@ export async function createLead(_prev, formData) {
     location: str(formData.get("location"), 200),
     service: str(formData.get("service"), 200),
     budget: str(formData.get("budget"), 100),
-    details: str(formData.get("details")),
+    details: str(formData.get("details"), Infinity), // any length
     source: str(formData.get("source"), 60) || "manual",
   };
   if (!row.first_name || !(row.phone || row.email)) return { error: "Add at least a first name and a phone number or email." };
@@ -738,6 +738,22 @@ export async function searchLeads(q) {
       phone: l.phone || "",
       status: l.status,
     }));
+}
+
+/** The lead's project details, any length: the sales head and admin / ops. */
+export async function saveLeadDetails(id, details) {
+  const me = await requireMember();
+  if (!isUuid(id)) return { ok: false, error: "Lead not found." };
+  const { data: lead } = await db().from("leads").select("id, assigned_to, details").eq("id", id).maybeSingle();
+  if (!lead || !canCreateLead(me) || !canSeeLead(me, lead)) return { ok: false, error: "Only the sales head and admin change the project details." };
+  const text = str(details, Infinity); // any length
+  if (text === lead.details) return { ok: true };
+  const { error } = await db().from("leads").update({ details: text, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) return { ok: false, error: error.message };
+  await addEvents(id, me.id, [{ type: "details", data: {} }]);
+  revalidatePath(`/leads/${id}`);
+  pingLive("leads");
+  return { ok: true };
 }
 
 /** What the client needs (Social Media Management, Website, Performance…): the sales head and admin, before Won. */

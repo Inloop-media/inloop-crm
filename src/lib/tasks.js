@@ -81,13 +81,16 @@ export async function getTask(me, id) {
     const { data } = await db().storage.from("lead-docs").createSignedUrls(paths, 3600);
     signed = Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
   }
-  const [raws, forTask, { data: folders }] = await Promise.all([
+  const [raws, forTask, { data: folders }, { data: post }] = await Promise.all([
     rawRequests(id),
     t.for_task_id ? forTaskOf(t.for_task_id) : null,
     // The Drive folders its work goes into (empty before migration 035)
     db().from("task_folders").select("drive_id, path, note").eq("task_id", id).order("sort"),
+    // Notes of the calendar post it was made from — read live, so later changes show up
+    db().from("calendar_items").select("notes").eq("task_id", id).limit(1),
   ]);
-  return { ...t, files: (files || []).map((f) => ({ ...f, href: f.storage_path ? signed[f.storage_path] || "" : f.url })), events: events || [], raws, forTask, folders: folders || [] };
+  const notes = post?.[0]?.notes || "";
+  return { ...t, files: (files || []).map((f) => ({ ...f, href: f.storage_path ? signed[f.storage_path] || "" : f.url })), events: events || [], raws, forTask, folders: folders || [], notes: (t.brief || "").includes(notes) ? "" : notes };
 }
 
 /**

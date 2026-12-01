@@ -5,12 +5,11 @@ import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
-import FileDrop from "@/components/FileDrop";
+import TaskFilesField, { uploadTaskFiles } from "@/components/TaskFilesField";
 import DrivePicker from "@/components/DrivePicker";
 import { setTaskFolders } from "@/app/(crm)/drive/actions";
 import { PersonSelect } from "@/components/TaskForms";
-import { addTaskFile, createTask, listProductionCrew, requestRaw, startTaskUpload } from "@/app/(crm)/tasks/actions";
-import { createClient } from "@/lib/supabase/browser";
+import { createTask, listProductionCrew, requestRaw } from "@/app/(crm)/tasks/actions";
 import { RAW_WHAT, TASK_KINDS } from "@/lib/constants";
 
 const MAIN_KINDS = ["post", "carousel", "story", "reel", "video"];
@@ -129,17 +128,11 @@ export default function QuickAssign({ brands, people, defaultBrand = "", label =
         }
       }
       // Optional files for the person doing it (references, copy, raw footage…)
-      for (const [i, file] of files.entries()) {
-        setUploading(`Uploading ${i + 1} of ${files.length}…`);
-        const u = await startTaskUpload(res.id, file.name, file.size);
-        const up = u.ok ? await createClient().storage.from("lead-docs").uploadToSignedUrl(u.path, u.token, file, { contentType: file.type || undefined }) : { error: { message: u.error } };
-        if (up.error) {
-          setUploading("");
-          setError(`Task given, but "${file.name}" didn't upload: ${up.error.message} — add it from the task page.`);
-          router.refresh();
-          return;
-        }
-        await addTaskFile(res.id, { path: u.path, name: file.name, size: file.size, role: "reference" });
+      const up = await uploadTaskFiles(res.id, files, setUploading);
+      if (!up.ok) {
+        setError(up.error);
+        router.refresh();
+        return;
       }
       setUploading("");
       setFiles([]);
@@ -260,12 +253,12 @@ export default function QuickAssign({ brands, people, defaultBrand = "", label =
 
                 {showBrief ? (
                   <div>
-                    <Label htmlFor="qa-brief">Brief</Label>
-                    <textarea id="qa-brief" className="field resize-y" rows={4} placeholder="Copy, references, sizes, links…" value={f.brief} onChange={set("brief")} autoFocus />
+                    <Label htmlFor="qa-brief">Brief & notes</Label>
+                    <textarea id="qa-brief" className="field resize-y" rows={4} placeholder="Important notes, instructions, copy, references, links…" value={f.brief} onChange={set("brief")} autoFocus />
                   </div>
                 ) : (
                   <button type="button" onClick={() => setShowBrief(true)} className="flex items-center gap-1.5 self-start text-[13px] text-muted hover:text-ink">
-                    <Icon name="plus" size={13} /> Add a brief (copy, references, links)
+                    <Icon name="plus" size={13} /> Add a brief or notes (instructions, references, links)
                   </button>
                 )}
 
@@ -276,34 +269,7 @@ export default function QuickAssign({ brands, people, defaultBrand = "", label =
                   </div>
                 )}
 
-                <div>
-                  <FileDrop onFiles={(picked) => setFiles((cur) => [...cur, ...picked])} label="Drop to attach to this task" hint="References, copy, raw footage — up to 50 MB each" />
-                  <Label>Files (optional)</Label>
-                  <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line-strong px-4 py-3 text-[13px] text-muted transition hover:border-brand hover:text-ink">
-                    <Icon name="paperclip" size={15} />
-                    {files.length ? `${files.length} file${files.length > 1 ? "s" : ""} attached — add more` : "Drag files here or click — references, copy, raw footage (up to 50 MB each)"}
-                    <input type="file" multiple className="hidden" onChange={(e) => {
-                      // Copy the files now: clearing the input empties its list before React runs the update
-                      const picked = [...(e.target.files || [])];
-                      e.target.value = "";
-                      setFiles((cur) => [...cur, ...picked]);
-                    }} />
-                  </label>
-                  {files.length > 0 && (
-                    <ul className="mt-2 flex flex-col gap-1">
-                      {files.map((file, i) => (
-                        <li key={`${file.name}-${i}`} className="flex items-center gap-2 rounded-lg bg-panel-2 px-3 py-1.5 text-[12.5px]">
-                          <Icon name="file" size={13} className="text-muted" />
-                          <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                          <span className="text-faint">{file.size > 1048576 ? `${(file.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`}</span>
-                          <button type="button" aria-label="Remove" onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))} className="text-faint hover:text-rose-400">
-                            <Icon name="x" size={12} />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                <TaskFilesField files={files} setFiles={setFiles} />
 
                 <div className={`rounded-2xl border transition ${raw ? "border-brand/40 bg-brand/[0.03]" : "border-line"}`}>
                   <button type="button" onClick={toggleRaw} className="flex w-full items-center gap-3 px-4 py-3 text-left">

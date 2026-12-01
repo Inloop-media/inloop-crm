@@ -16,7 +16,7 @@ const dayFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short"
 
 const SHEET = /\.(xlsx|csv)$/i;
 
-export default function CalendarImport({ brand, month, monthName }) {
+export default function CalendarImport({ brand, month, monthName, canDrop = true }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState("link");
@@ -88,6 +88,7 @@ export default function CalendarImport({ brand, month, monthName }) {
       {/* Drop an .xlsx / .csv anywhere on the calendar: the import opens with it */}
       <FileDrop
         accept={SHEET}
+        enabled={canDrop}
         label={`Drop the sheet to import into ${monthName}`}
         hint=".xlsx or .csv — the month's tab is picked for you"
         onFiles={([file]) => {
