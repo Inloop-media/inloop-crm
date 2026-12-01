@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/supabase/server";
+import { fileLinks } from "@/lib/fileLinks";
 import { pushTo } from "@/lib/push";
 import { MAKER_KINDS, OPEN_TASK, taskKindLabel } from "@/lib/constants";
 import { canAssignTasks, canSeeTask, headsTeam, leadTeam, myTeam } from "@/lib/permissions";
@@ -90,7 +91,7 @@ export async function getTask(me, id) {
     db().from("calendar_items").select("notes").eq("task_id", id).limit(1),
   ]);
   const notes = post?.[0]?.notes || "";
-  return { ...t, files: (files || []).map((f) => ({ ...f, href: f.storage_path ? signed[f.storage_path] || "" : f.url })), events: events || [], raws, forTask, folders: folders || [], notes: (t.brief || "").includes(notes) ? "" : notes };
+  return { ...t, files: (files || []).map((f) => fileLinks(f, signed)), events: events || [], raws, forTask, folders: folders || [], notes: (t.brief || "").includes(notes) ? "" : notes };
 }
 
 /**
@@ -106,7 +107,7 @@ async function rawRequests(taskId) {
   if (error || !data?.length) return [];
   const { data: files } = await db()
     .from("task_files")
-    .select("id, task_id, revision, role, name, storage_path, url, size, created_at")
+    .select("*")
     .in("task_id", data.map((r) => r.id))
     .eq("role", "deliverable")
     .order("created_at");
@@ -124,7 +125,7 @@ async function rawRequests(taskId) {
   }
   return data.map((r) => ({
     ...r,
-    files: (files || []).filter((f) => f.task_id === r.id).map((f) => ({ ...f, href: f.storage_path ? signed[f.storage_path] || "" : f.url })),
+    files: (files || []).filter((f) => f.task_id === r.id).map((f) => fileLinks(f, signed)),
     notes: (notes || []).filter((n) => n.task_id === r.id && n.data?.text),
   }));
 }
@@ -272,7 +273,7 @@ export async function leadQueue(me, { count = false } = {}) {
 export async function reviewFiles(tasks) {
   const review = tasks.filter((t) => ["completed", "client_rejected"].includes(t.status));
   if (!review.length) return {};
-  const { data } = await db().from("task_files").select("task_id, revision, name, storage_path, url, created_at").in("task_id", review.map((t) => t.id)).eq("role", "deliverable").order("created_at");
+  const { data } = await db().from("task_files").select("*").in("task_id", review.map((t) => t.id)).eq("role", "deliverable").order("created_at");
   const rev = Object.fromEntries(review.map((t) => [t.id, t.revision]));
   const files = (data || []).filter((f) => f.revision === rev[f.task_id]);
   const paths = files.filter((f) => f.storage_path).map((f) => f.storage_path);
@@ -282,6 +283,6 @@ export async function reviewFiles(tasks) {
     signed = Object.fromEntries((s || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
   }
   const out = {};
-  for (const f of files) (out[f.task_id] ||= []).push({ name: f.name, href: f.storage_path ? signed[f.storage_path] || "" : f.url });
+  for (const f of files) (out[f.task_id] ||= []).push(({ name, href, thumb, drive }) => ({ name, href, thumb, drive: Boolean(drive) }))(fileLinks(f, signed));
   return out;
 }

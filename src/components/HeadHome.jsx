@@ -2,6 +2,7 @@
 //   Left  — To check (with the work and the buttons), Late, In progress
 //   Right — meetings and groups (passed in as `side`), who has how much, brands
 import Link from "next/link";
+import FileThumb from "@/components/FileThumb";
 import Icon from "@/components/Icon";
 import ReviewButtons from "@/components/ReviewButtons";
 import { TaskLine } from "@/components/Desk";
@@ -12,17 +13,12 @@ const now = () => Date.now();
 const IST = "Asia/Kolkata";
 const dayKey = (d) => new Date(d).toLocaleDateString("en-CA", { timeZone: IST });
 const late = (t) => OPEN_TASK.includes(t.status) && t.due_at && new Date(t.due_at).getTime() < now();
-const isImg = (n) => /\.(jpe?g|png|webp|gif)$/i.test(n || "");
-const isVid = (n) => /\.(mp4|mov|webm|m4v)$/i.test(n || "");
 
-function Preview({ file, title }) {
-  if (file && isImg(file.name) && file.href)
-    // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
-    return <img src={file.href} alt={title} className="h-full w-full object-cover" loading="lazy" />;
-  if (file && isVid(file.name) && file.href) return <video src={file.href} className="h-full w-full bg-black object-cover" muted playsInline preload="metadata" />;
+function Preview({ file }) {
+  if (file) return <FileThumb f={file} className="h-full w-full" iconSize={18} />;
   return (
     <span className="grid h-full w-full place-items-center text-muted">
-      <Icon name={file ? "file" : "tasks"} size={18} />
+      <Icon name="tasks" size={18} />
     </span>
   );
 }
@@ -74,7 +70,7 @@ export function ReviewRow({ t, files = [] }) {
     <li key={t.id} className="flex flex-col gap-3 border-b border-line py-3.5 last:border-0 sm:flex-row sm:items-center">
       <Link href={`/tasks/${t.id}`} className="group flex min-w-0 flex-1 items-center gap-3">
         <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-panel-2">
-          <Preview file={f[0]} title={t.title} />
+          <Preview file={f[0]} />
           {f.length > 1 && <span className="absolute bottom-1 right-1 rounded-full bg-black/60 px-1 text-[9px] font-medium text-white">+{f.length - 1}</span>}
         </span>
         <span className="min-w-0">

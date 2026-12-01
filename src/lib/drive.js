@@ -212,6 +212,29 @@ export async function fileInfo(id) {
   return api(`/files/${encodeURIComponent(id)}`, { query: { fields: "id,name,size,mimeType,webViewLink,parents" } });
 }
 
+/** A file's contents, as a response to stream on. */
+export async function driveFile(id) {
+  const res = await fetch(`${API}/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`, { headers: { Authorization: `Bearer ${await token()}` }, cache: "no-store" });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new DriveError(`Google Drive: ${data.error?.message || res.status}`);
+  }
+  return res;
+}
+
+/** The preview picture Google made of a file ({ body, type }), a small image itself when there's none, or null. */
+export async function driveThumb(id) {
+  const f = await api(`/files/${encodeURIComponent(id)}`, { query: { fields: "thumbnailLink,mimeType,size" } });
+  if (f.thumbnailLink) {
+    const url = f.thumbnailLink.replace(/=s\d+(-[a-z0-9-]+)?$/, "=s800");
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${await token()}` }, cache: "no-store" }).catch(() => null);
+    const type = res?.headers.get("content-type") || "";
+    if (res?.ok && type.startsWith("image/")) return { body: res.body, type };
+  }
+  if (/^image\/(jpeg|png|webp|gif|avif)$/.test(f.mimeType || "") && Number(f.size) < 25e6) return { body: (await driveFile(id)).body, type: f.mimeType };
+  return null;
+}
+
 /**
  * "Anyone with the link can view" on just this folder / file (and what's inside a folder) — so a client opens
  * the link without asking for access and sees nothing else of the Drive. Returns the link.

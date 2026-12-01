@@ -2,6 +2,7 @@
 // the work and the activity on the left; what to do now and the details on the right.
 import Link from "next/link";
 import { AskPanel, ReplyBox } from "@/components/AskUpdate";
+import FileThumb from "@/components/FileThumb";
 import Linkify from "@/components/Linkify";
 import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
@@ -48,8 +49,6 @@ const RAW_STATE = {
   on_hold: ["On hold", "bg-panel-2 text-muted"],
 };
 const rawReady = (r) => ["completed", "client_rejected", "sent_to_client", "done"].includes(r.status);
-const isImg = (n) => /\.(jpe?g|png|webp|gif|heic)$/i.test(n || "");
-const isVid = (n) => /\.(mp4|mov|webm|m4v)$/i.test(n || "");
 
 /** The raw photos / footage asked from Production for this task, with what they uploaded. */
 function RawFiles({ raws }) {
@@ -66,8 +65,8 @@ function RawFiles({ raws }) {
           const ready = rawReady(r);
           const [label, cls] = ready ? ["Uploaded", "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"] : RAW_STATE[r.status] || [r.status, "bg-panel-2 text-muted"];
           const latest = r.files.filter((f) => f.revision === Math.max(...r.files.map((x) => x.revision)));
-          const media = latest.filter((f) => f.storage_path);
-          const links = latest.filter((f) => !f.storage_path);
+          const media = latest.filter((f) => f.storage_path || f.drive);
+          const links = latest.filter((f) => !f.storage_path && !f.drive);
           const notes = r.notes || [];
           return (
             <li key={r.id} className="rounded-2xl bg-panel-2/60 p-4">
@@ -112,17 +111,8 @@ function RawFiles({ raws }) {
                 <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
                   {media.map((f) => (
                     <li key={f.id}>
-                      <a href={f.href} target="_blank" rel="noreferrer" className="group block overflow-hidden rounded-xl border border-line bg-panel transition hover:border-brand/40">
-                        {isImg(f.name) && f.href ? (
-                          // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
-                          <img src={f.href} alt={f.name} className="aspect-[4/3] w-full object-cover" loading="lazy" />
-                        ) : isVid(f.name) && f.href ? (
-                          <video src={f.href} className="aspect-[4/3] w-full bg-black object-cover" muted playsInline preload="metadata" />
-                        ) : (
-                          <span className="grid aspect-[4/3] place-items-center text-muted">
-                            <Icon name={f.storage_path ? "file" : "link"} size={18} />
-                          </span>
-                        )}
+                      <a href={f.download || f.href} className="group block overflow-hidden rounded-xl border border-line bg-panel transition hover:border-brand/40">
+                        <FileThumb f={f} className="aspect-[4/3] w-full" iconSize={18} />
                         <span className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11.5px]">
                           <span className="min-w-0 flex-1 truncate">{f.name}</span>
                           <Icon name="download" size={12} className="text-muted group-hover:text-brand" />
@@ -313,12 +303,12 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
                   <ul className="grid gap-2 sm:grid-cols-2">
                     {refs.map((f) => (
                       <li key={f.id}>
-                        <a href={f.href} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-xl border border-line bg-panel-2/60 px-3 py-2.5 text-[13px] transition hover:border-brand/40">
+                        <a href={f.download || f.href} target={f.download ? undefined : "_blank"} rel="noreferrer" className="flex items-center gap-3 rounded-xl border border-line bg-panel-2/60 px-3 py-2.5 text-[13px] transition hover:border-brand/40">
                           <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-panel text-muted">
                             <Icon name={f.storage_path ? "file" : "link"} size={14} />
                           </span>
                           <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                          <Icon name="download" size={14} className="text-muted" />
+                          <Icon name={f.download ? "download" : "external"} size={14} className="text-muted" />
                         </a>
                       </li>
                     ))}

@@ -3,6 +3,7 @@ import ClientView from "@/components/ClientView";
 import { CLIENT, chatMembers, loadChat } from "@/lib/chat";
 import { getCurrentClient } from "@/lib/clients";
 import { db } from "@/lib/supabase/server";
+import { fileLinks } from "@/lib/fileLinks";
 import { getTheme } from "@/lib/theme";
 import { upcomingItems } from "@/lib/calendar";
 import { CLIENT_PORTAL_REVIEW } from "@/lib/constants";
@@ -22,7 +23,7 @@ async function clientWork(brandId) {
   const shown = all.filter((t) => t.status === "sent_to_client" || t.status === "done");
   let files = [];
   if (shown.length) {
-    const { data } = await db().from("task_files").select("id, task_id, revision, name, storage_path, url").in("task_id", shown.map((t) => t.id)).eq("role", "deliverable");
+    const { data } = await db().from("task_files").select("*").in("task_id", shown.map((t) => t.id)).eq("role", "deliverable");
     files = data || [];
   }
   const paths = files.filter((f) => f.storage_path).map((f) => f.storage_path);
@@ -33,7 +34,7 @@ async function clientWork(brandId) {
   }
   const withFiles = (t) => ({
     ...t,
-    files: files.filter((f) => f.task_id === t.id && f.revision === t.revision).map((f) => ({ ...f, href: f.storage_path ? signed[f.storage_path] || "" : f.url })),
+    files: files.filter((f) => f.task_id === t.id && f.revision === t.revision).map((f) => fileLinks(f, signed)),
   });
   return {
     // Paused for now: a CBO shares work with the client by hand and records their answer

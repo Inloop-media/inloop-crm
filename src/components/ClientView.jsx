@@ -1,4 +1,5 @@
 import Logo from "@/components/Logo";
+import FileThumb from "@/components/FileThumb";
 import Icon from "@/components/Icon";
 import ThemeToggle from "@/components/ThemeToggle";
 import { BrandMark, Empty, StatCard } from "@/components/ui";
@@ -65,6 +66,12 @@ const isVid = (n) => /\.(mp4|mov|webm|m4v)$/i.test(n || "");
 
 function Media({ f, title, big }) {
   const cls = `w-full bg-panel-2 ${big ? "max-h-[70vh] object-contain" : "aspect-square object-cover"}`;
+  if (f.drive)
+    return (
+      <a href={f.download}>
+        <FileThumb f={f} className={big ? "min-h-40 w-full bg-panel-2" : "aspect-square w-full bg-panel-2"} fit={big ? "max-h-[70vh] object-contain" : "object-cover"} />
+      </a>
+    );
   if (isImg(f.name) && f.href)
     // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
     return <img src={f.href} alt={title} className={cls} loading="lazy" />;
@@ -191,8 +198,8 @@ export default function ClientView({ brand, pending, approved, inProduction, the
                             <div className="text-[10px] text-muted">{taskKindLabel(f.task.kind)}</div>
                           </div>
                           {f.href && (
-                            <a href={f.href} target="_blank" rel="noreferrer" aria-label="Open" className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-panel text-muted hover:text-brand">
-                              <Icon name="external" size={12} />
+                            <a href={f.drive ? f.download : f.href} target={f.drive ? undefined : "_blank"} rel="noreferrer" aria-label={f.drive ? "Download" : "Open"} className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-panel text-muted hover:text-brand">
+                              <Icon name={f.drive ? "download" : "external"} size={12} />
                             </a>
                           )}
                         </div>

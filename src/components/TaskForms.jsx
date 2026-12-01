@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
+import FileThumb from "@/components/FileThumb";
 import FileDrop from "@/components/FileDrop";
 import Linkify from "@/components/Linkify";
 import DrivePicker from "@/components/DrivePicker";
@@ -13,8 +14,6 @@ import { MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, TASK_KINDS, TASK_STATUSES 
 
 const KIND_GROUP = { head: "Managers / CBOs", design: "Designers", development: "Developers", video: "Video editors", production: "Production", performance: "Performance", social: "Social media", strategy: "Creative strategists", sales: "Sales", execution: "CBO" };
 const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-const isImg = (n) => /\.(jpe?g|png|webp|gif)$/i.test(n || "");
-const isVid = (n) => /\.(mp4|mov|webm|m4v)$/i.test(n || "");
 
 function useRun() {
   const router = useRouter();
@@ -315,21 +314,18 @@ export function TaskFiles({ task, canUpload }) {
             {(byRev[r] || []).map((f) => (
               <div key={f.id} className="group relative overflow-hidden rounded-2xl bg-panel-2">
                 <a href={f.href} target="_blank" rel="noreferrer" className="block">
-                  {isImg(f.name) && f.href ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
-                    <img src={f.href} alt={f.name} loading="lazy" className="aspect-square w-full object-cover" />
-                  ) : isVid(f.name) && f.href ? (
-                    <video src={f.href} className="aspect-square w-full bg-black object-cover" muted playsInline preload="metadata" />
-                  ) : (
-                    <div className="grid aspect-square place-items-center text-muted">
-                      <Icon name={f.storage_path ? "file" : "link"} size={22} />
-                    </div>
-                  )}
-                  <div className="truncate px-3 py-2 text-xs">
+                  <FileThumb f={f} className="aspect-square w-full" />
+                  <div className="truncate px-3 pb-1 pt-2 text-xs">
                     {f.name}
                     {f.size > 0 && <span className="text-faint"> · {kb(f.size)}</span>}
                   </div>
                 </a>
+                <div className="px-2 pb-2 pt-1">
+                  {/* The picture itself opens the file */}
+                  <a href={f.download || f.href} target={f.download ? undefined : "_blank"} rel="noreferrer" className="btn-ghost btn-sm w-full justify-center">
+                    <Icon name={f.download ? "download" : "external"} size={13} /> {f.download ? "Download" : "Open"}
+                  </a>
+                </div>
                 {!locked && canUpload && (
                   <button
                     onClick={() => run(() => removeTaskFile(f.id))}

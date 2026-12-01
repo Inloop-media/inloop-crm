@@ -11,6 +11,8 @@ import BrandChat from "@/components/BrandChat";
 import { brandChat, brandChatUpload, markBrandRead, sendBrandMessage } from "../actions";
 import { chatMembers, loadChat, unreadCounts } from "@/lib/chat";
 import { requireMember } from "@/lib/auth";
+import { fileLinks } from "@/lib/fileLinks";
+import FileThumb from "@/components/FileThumb";
 import { getBrand } from "@/lib/brands";
 import { listMakers, listTasks } from "@/lib/tasks";
 import { db } from "@/lib/supabase/server";
@@ -26,8 +28,6 @@ export async function generateMetadata({ params }) {
 }
 
 const isOverdue = (t) => OPEN_TASK.includes(t.status) && t.due_at && new Date(t.due_at).getTime() < Date.now();
-const isImg = (n) => /\.(jpe?g|png|webp|gif)$/i.test(n || "");
-const isVid = (n) => /\.(mp4|mov|webm|m4v)$/i.test(n || "");
 
 /** The final files of every approved task (latest revision), newest first. */
 async function library(tasks) {
@@ -35,7 +35,7 @@ async function library(tasks) {
   if (!done.length) return [];
   const { data: files } = await db()
     .from("task_files")
-    .select("id, task_id, revision, name, storage_path, url")
+    .select("*")
     .in("task_id", done.map((t) => t.id))
     .eq("role", "deliverable");
   const byTask = Object.fromEntries(done.map((t) => [t.id, t]));
@@ -47,7 +47,7 @@ async function library(tasks) {
     signed = Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
   }
   return final
-    .map((f) => ({ ...f, href: f.storage_path ? signed[f.storage_path] || "" : f.url, task: byTask[f.task_id] }))
+    .map((f) => ({ ...fileLinks(f, signed), task: byTask[f.task_id] }))
     .sort((a, b) => new Date(b.task.done_at) - new Date(a.task.done_at));
 }
 
@@ -191,16 +191,7 @@ export default async function BrandPage({ params, searchParams }) {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {files.map((f) => (
                 <a key={f.id} href={f.href} target="_blank" rel="noreferrer" className="group overflow-hidden rounded-2xl bg-panel-2">
-                  {isImg(f.name) && f.href ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
-                    <img src={f.href} alt={f.task.title} loading="lazy" className="aspect-square w-full object-cover transition duration-300 group-hover:scale-105" />
-                  ) : isVid(f.name) && f.href ? (
-                    <video src={f.href} className="aspect-square w-full bg-black object-cover" muted playsInline preload="metadata" />
-                  ) : (
-                    <div className="grid aspect-square place-items-center text-muted">
-                      <Icon name={f.storage_path ? "file" : "link"} size={24} />
-                    </div>
-                  )}
+                  <FileThumb f={f} className="aspect-square w-full" fit="object-cover transition duration-300 group-hover:scale-105" iconSize={24} />
                   <div className="px-3 py-2">
                     <div className="truncate text-xs font-medium">{f.task.title}</div>
                     <div className="text-[11px] text-muted">
