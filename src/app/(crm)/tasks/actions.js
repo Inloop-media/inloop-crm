@@ -9,7 +9,8 @@ import { getBrand } from "@/lib/brands";
 import { pingLive } from "@/lib/live";
 import { canAssignTo, logTask, notifyTask, productionPeople, sharerIds, TASK_FIELDS, withLeadFlags } from "@/lib/tasks";
 import { MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, RAW_WHAT, TASK_KINDS, TASK_STATUSES, taskKindLabel } from "@/lib/constants";
-import { canAssignTasks, canPostContent, canReviewTask, canSeeCalendar, isOpsHead } from "@/lib/permissions";
+import { askTargets, asksOf } from "@/lib/updateAsks";
+import { canAskUpdate, canAssignTasks, canPostContent, canReviewTask, canSeeCalendar, isOpsHead } from "@/lib/permissions";
 import { postingKit, queuePosting } from "@/lib/posting";
 
 const str = (v, max = 4000) => String(v ?? "").trim().slice(0, max);
@@ -333,6 +334,12 @@ export async function reviewTask(id, action, { feedback = "", assignee_id, due_a
   const { error } = await db().from("tasks").update(changes).eq("id", id).eq("status", from);
   if (error) return { ok: false, error: /status_check/.test(error.message) ? "Run migration 028_ready_for_client.sql in Supabase first." : error.message };
   await logTask(id, me.id, action, { feedback: note || undefined, to: changes.assignee_id && changes.assignee_id !== task.assignee_id ? "new" : undefined, revision: changes.revision });
+  // Admin decided before the team lead checked it: the lead should know it isn't waiting on them any more
+  if (me.role === "admin" && from === "completed") {
+    const [flag] = await withLeadFlags([task]);
+    const leads = flag.with_lead ? flag.lead_ids.filter((x) => x !== me.id && !(notify?.to || []).includes(x)) : [];
+    if (leads.length) after(() => notifyTask(leads, task, `${me.name.split(" ")[0]} checked it for you`, action === "send_back" || action === "reassign" ? "It went back for changes." : "It's approved — nothing to do."));
+  }
   if (notify?.to?.length) after(() => notifyTask(notify.to, task, notify.title, notify.body));
   if (alsoNotify?.to?.length) after(() => notifyTask(alsoNotify.to, task, alsoNotify.title, alsoNotify.body));
   // Passed down a chain (Udit → Krish → Kumkum): once approved, it comes back to whoever gave it first
@@ -399,6 +406,8 @@ export async function setTaskStatus(id, status) {
   if (next === "completed") await db().from("tasks").update({ lead_ok_at: null, lead_ok_by: null }).eq("id", id).then(() => {}, () => {});
   const [flagged] = next === "completed" ? await withLeadFlags([{ ...task, status: "completed", lead_ok_at: null }]) : [null];
   await logTask(id, me.id, "status", { from: task.status, to: next });
+  // Admin submitted it for them
+  if (me.role === "admin" && !mine && next === "completed" && task.assignee_id) after(() => notifyTask([task.assignee_id], task, `${me.name.split(" ")[0]} submitted it for you`));
   const main = next === "completed" && task.for_task_id ? await loadTask(task.for_task_id) : null;
   if (flagged?.with_lead) {
     // Their team lead checks it first; the manager hears once it's approved
@@ -447,6 +456,40 @@ export async function leadReview(id, action, feedback = "") {
     await logTask(id, me.id, "send_back", { feedback: note, revision: task.revision + 1 });
     if (task.assignee_id && task.assignee_id !== me.id) after(() => notifyTask([task.assignee_id], task, `Revision needed — ${first}`, note.slice(0, 140)));
   } else return { ok: false, error: "Unknown action." };
+  refresh(task);
+  return { ok: true };
+}
+
+/** Admin / CBOs: ask someone on the task for an update. They're told and answer on the task or from their home. */
+export async function askUpdate(id, toId, text) {
+  const me = await requireMember();
+  if (!canAskUpdate(me)) return { ok: false, error: "Only admin and the CBOs ask for updates." };
+  const task = await loadTask(id);
+  if (!task) return { ok: false, error: "Task not found." };
+  if (task.status === "done") return { ok: false, error: "This task is already done." };
+  const to = (await askTargets(task, me.id)).find((t) => t.id === toId);
+  if (!to) return { ok: false, error: "Pick who to ask." };
+  const q = str(text, 1000);
+  if (q.length < 3) return { ok: false, error: "Write what you want to know." };
+  await logTask(id, me.id, "ask", { to: to.id, to_name: to.name, text: q });
+  after(() => notifyTask([to.id], task, `❓ ${me.name.split(" ")[0]} wants an update`, q.slice(0, 140)));
+  refresh(task);
+  return { ok: true };
+}
+
+/** The person asked answers; everyone waiting on their answer is told. */
+export async function replyUpdate(id, text) {
+  const me = await requireMember();
+  const task = await loadTask(id);
+  if (!task) return { ok: false, error: "Task not found." };
+  const answer = str(text, 2000);
+  if (!answer) return { ok: false, error: "Write your reply first." };
+  const { data: events } = await db().from("task_events").select("id, task_id, type, data, created_at, actor_id").eq("task_id", id).in("type", ["ask", "ask_reply"]).order("created_at", { ascending: false }).limit(200);
+  const waiting = asksOf(events || []).filter((a) => a.to === me.id && !a.reply);
+  if (!waiting.length) return { ok: false, error: "Nothing is waiting for your reply here." };
+  await logTask(id, me.id, "ask_reply", { text: answer });
+  const askers = [...new Set(waiting.map((a) => a.by_id))].filter((x) => x && x !== me.id);
+  if (askers.length) after(() => notifyTask(askers, task, `💬 ${me.name.split(" ")[0]} replied`, answer.slice(0, 140)));
   refresh(task);
   return { ok: true };
 }

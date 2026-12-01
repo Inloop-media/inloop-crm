@@ -265,7 +265,7 @@ export default async function LeadPage({ params }) {
               <div className="mb-5">
                 <StepTrack stage={lead.proposal.stage} />
               </div>
-              <ProposalWorkspace proposal={lead.proposal} canPick={isStrategist(me) && !lead.proposal.strategist_id} canWork canCommercials={canEnterCommercials(me)} />
+              <ProposalWorkspace proposal={lead.proposal} canPick={(isStrategist(me) || me.role === "admin") && !lead.proposal.strategist_id} canWork canCommercials={canEnterCommercials(me)} />
             </Section>
           )}
         </div>

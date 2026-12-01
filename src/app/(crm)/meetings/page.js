@@ -10,7 +10,7 @@ export const metadata = { title: "Meetings" };
 
 export default async function MeetingsPage() {
   const me = await requireMember();
-  const [meetings, audience] = await Promise.all([myTeamMeetings(me.id).catch(() => []), canCallMeetings(me) ? meetingAudience(me) : null]);
+  const [meetings, audience] = await Promise.all([myTeamMeetings(me.id, { everyone: me.role === "admin" }).catch(() => []), canCallMeetings(me) ? meetingAudience(me) : null]);
   return (
     <div className="page">
       <PageTop title="Meetings" sub="Team meetings you're in — the Meet link and invite go to your Google Calendar." />

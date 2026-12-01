@@ -33,6 +33,11 @@ export async function recipients(me) {
   return (await dmContacts(me)).filter((c) => c.rank <= 1).map(({ id, name, label }) => ({ id, name, label }));
 }
 
+/** Who `me` can pass a requirement to: the same people, and for admin everyone (someone is on leave…). */
+export async function passTargets(me) {
+  return me.role === "admin" ? (await dmContacts(me)).map(({ id, name, label }) => ({ id, name, label })) : recipients(me);
+}
+
 /** box: "inbox" (sent to me) | "sent" (by me) | "all" (admin / ops) */
 export async function listRequirements(me, box) {
   let q = db().from("requirements").select(FIELDS).order("created_at", { ascending: false }).limit(500);
@@ -218,20 +223,20 @@ export async function updateRequirement(me, id, change) {
 
   if (change.approve) {
     // The middle person checked it: done, back to the requester with the files that were submitted
-    if (r.to_id !== me.id || !pending) return { ok: false, error: "Nothing is waiting for your check." };
+    if ((r.to_id !== me.id && me.role !== "admin") || !pending) return { ok: false, error: "Nothing is waiting for your check." };
     patch.status = "done";
     patch.closed_at = now;
     Object.assign(event, { type: "approved", of: pending.by, ...(note ? { note } : {}) });
-    notify = [r.from_id, pending.by];
+    notify = [r.from_id, pending.by, r.to_id];
     const n = (pending.files || []).length + (pending.links || []).length;
     push = { title: n ? `📦 ${me.name} sent you ${n} file${n > 1 ? "s" : ""}` : `✅ Done: ${r.title}`, body: n ? r.title : `${me.name} checked it — it's done.` };
   } else if (change.sendBack) {
-    if (r.to_id !== me.id || !pending) return { ok: false, error: "Nothing is waiting for your check." };
+    if ((r.to_id !== me.id && me.role !== "admin") || !pending) return { ok: false, error: "Nothing is waiting for your check." };
     if (!note) return { ok: false, error: "Write what to change." };
     patch.to_id = pending.by;
     patch.status = "in_progress";
     Object.assign(event, { type: "sent_back", to: pending.by, note });
-    notify = [pending.by];
+    notify = [pending.by, r.to_id];
     push = { title: `↩️ ${me.name} sent it back`, body: note };
   } else if (checker && receiver && (change.deliver || change.status === "done")) {
     // Done by the person it was passed to → it goes up to the one who passed it, for a check
@@ -255,7 +260,7 @@ export async function updateRequirement(me, id, change) {
     patch.status = change.status;
     patch.closed_at = OPEN_REQ.includes(change.status) ? null : now;
     Object.assign(event, { type: "status", status: change.status, ...(note ? { note } : {}) });
-    notify = [requester && !receiver ? r.to_id : r.from_id, ...forwarders];
+    notify = [r.from_id, r.to_id, ...forwarders];
     push = { title: `${STATUS_PUSH[change.status]}: ${r.title}`, body: note || `${me.name} updated your requirement` };
   } else if (change.deliver) {
     if (pending) return { ok: false, error: "Approve it or send it back first." };
@@ -275,19 +280,19 @@ export async function updateRequirement(me, id, change) {
     patch.status = "done";
     patch.closed_at = now;
     Object.assign(event, { type: "delivered", files, links, ...(note ? { note } : {}) });
-    notify = [r.from_id, ...notify];
+    notify = [r.from_id, r.to_id, ...notify];
     const what = files.length ? `${files.length} file${files.length > 1 ? "s" : ""}` : "a link";
     push = { title: `📦 ${me.name} sent you ${what}`, body: r.title };
   } else if (change.forward) {
     if (r.to_id !== me.id && !isStaff(me)) return { ok: false, error: "Only the person it was sent to can pass it on." };
-    const up = await recipients(me);
+    const up = await passTargets(me);
     const target = up.find((x) => x.id === change.forward);
     if (!target || target.id === r.from_id) return { ok: false, error: "You can pass it to your manager or another manager." };
     patch.to_id = target.id;
     // Their own brief for the person it goes to, on top of what was asked
     const brief = clean(change.brief, 4000);
     Object.assign(event, { type: "forward", to: target.id, ...(brief ? { brief } : {}), ...(note ? { note } : {}) });
-    notify = [target.id, r.from_id, ...forwarders];
+    notify = [target.id, r.from_id, r.to_id, ...forwarders];
     push = { title: `📌 ${me.name} passed you a requirement`, body: r.title };
   } else if (note) {
     Object.assign(event, { type: "note", note });
@@ -298,7 +303,7 @@ export async function updateRequirement(me, id, change) {
   patch.history = [...(r.history || []), event];
   const { error } = await db().from("requirements").update(patch).eq("id", id);
   if (error) return { ok: false, error: error.message };
-  if (push) after(() => pushTo(notify.filter((x) => x && x !== me.id), { ...push, body: String(push.body).slice(0, 140), url: `/requirements?open=${id}`, tag: `req-${id}` }));
+  if (push) after(() => pushTo([...new Set(notify)].filter((x) => x && x !== me.id), { ...push, body: String(push.body).slice(0, 140), url: `/requirements?open=${id}`, tag: `req-${id}` }));
   return { ok: true };
 }
 

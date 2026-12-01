@@ -1,6 +1,7 @@
 // One task, laid out like a project tool: the title and where it stands (a progress line), the brief,
 // the work and the activity on the left; what to do now and the details on the right.
 import Link from "next/link";
+import { AskPanel, ReplyBox } from "@/components/AskUpdate";
 import Linkify from "@/components/Linkify";
 import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
@@ -21,6 +22,8 @@ export const EVENT = {
   status: (d) => `moved it to ${TASK_STATUSES[d.to]?.label || String(d.to || "").replace("_", " ")}`,
   file: (d) => `uploaded ${d.name}`,
   note: () => "added a note",
+  ask: (d) => `asked ${d.to_name || "someone"} for an update`,
+  ask_reply: () => "replied with an update",
   hold: () => "put it on hold",
   resume: () => "picked it back up",
   reference: (d) => `added ${d.name}`,
@@ -203,9 +206,10 @@ function Card({ title, sub, children, className = "" }) {
  *   task    getTask(): with files, events, brand, assignee, assigner
  *   head    may manage tasks (review, edit)
  *   mine    the viewer is doing this task
+ *   admin   can step in for anyone: the team lead's check, or the person doing it
  *   people  who it can be given to (for heads)
  */
-export default function TaskView({ task, head, mine, leadCheck = false, people = [] }) {
+export default function TaskView({ task, head, mine, leadCheck = false, ask = { targets: [], list: [], mine: null }, admin = false, people = [] }) {
   const refs = task.files.filter((f) => f.role === "reference");
   const showFeedback = task.feedback && ["revision", "assigned", "in_progress"].includes(task.status);
   const st = TASK_STATUSES[task.status] || { label: task.status, color: "#94a3b8" };
@@ -345,7 +349,7 @@ export default function TaskView({ task, head, mine, leadCheck = false, people =
                     <p className="text-[13.5px]">
                       <span className="font-medium">{e.actor?.name || e.data?.by || "CRM"}</span> <span className="text-ink/75">{(EVENT[e.type] || (() => e.type))(e.data || {})}</span>
                     </p>
-                    {(e.data?.feedback || e.data?.reason || (e.type === "note" && e.data?.text)) && <p className="mt-1.5 line-clamp-4 whitespace-pre-wrap rounded-xl bg-panel-2 px-3 py-2 text-[13px] text-ink/80"><Linkify text={e.data.feedback || e.data.reason || e.data.text} /></p>}
+                    {(e.data?.feedback || e.data?.reason || (["note", "ask", "ask_reply"].includes(e.type) && e.data?.text)) && <p className="mt-1.5 line-clamp-4 whitespace-pre-wrap rounded-xl bg-panel-2 px-3 py-2 text-[13px] text-ink/80"><Linkify text={e.data.feedback || e.data.reason || e.data.text} /></p>}
                     <p className="mt-0.5 text-[11.5px] text-faint" title={fmtDateTime(e.created_at)}>
                       {ago(e.created_at)}
                     </p>
@@ -360,11 +364,13 @@ export default function TaskView({ task, head, mine, leadCheck = false, people =
         <aside className="flex flex-col gap-5 lg:sticky lg:top-4">
           <Card>
             <div className="flex flex-col gap-3">
+              {ask.mine && <ReplyBox taskId={task.id} ask={ask.mine} />}
               {mine && task.kind !== "posting" && <MainAction task={task} />}
               {mine && task.kind === "posting" && task.status !== "done" && <p className="text-center text-[12.5px] text-muted">Post it, then press “Mark as posted” in the post kit.</p>}
               {leadCheck && <LeadReviewPanel task={task} />}
-              {head && !mine && !leadCheck && task.with_lead && <p className="rounded-xl bg-panel-2 px-3 py-2.5 text-center text-[12.5px] text-muted">With the team lead for a check first — it comes to your To check once they approve.</p>}
-              {head && !mine && !leadCheck && !task.with_lead && task.status !== "on_hold" && <ReviewPanel task={task} people={people} />}
+              {admin && !mine && !leadCheck && task.with_lead && <p className="rounded-xl bg-amber-500/10 px-3 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">The team lead hasn&apos;t checked this yet. You can decide for them — they&apos;ll be told.</p>}
+              {head && !admin && !mine && !leadCheck && task.with_lead && <p className="rounded-xl bg-panel-2 px-3 py-2.5 text-center text-[12.5px] text-muted">With the team lead for a check first — it comes to your To check once they approve.</p>}
+              {head && !mine && !leadCheck && (admin || !task.with_lead) && task.status !== "on_hold" && <ReviewPanel task={task} people={people} />}
               {head && mine && ["completed", "ready", "client_rejected", "sent_to_client"].includes(task.status) && <ReviewPanel task={task} people={people} />}
               {mine && waitingRaw.length > 0 && (
                 <p className="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">
@@ -372,7 +378,19 @@ export default function TaskView({ task, head, mine, leadCheck = false, people =
                   Waiting for raw files from {waitingRaw.map((r) => r.assignee?.name.split(" ")[0]).filter(Boolean).join(", ") || "Production"} — you&apos;ll get a notification when they&apos;re uploaded.
                 </p>
               )}
+              {admin && !mine && task.kind !== "posting" && OPEN_TASK.includes(task.status) && (
+                <details className="group rounded-xl border border-line px-3.5 py-2.5">
+                  <summary className="flex cursor-pointer list-none items-center justify-between text-[13px] font-medium">
+                    {task.assignee ? `Do it for ${task.assignee.name.split(" ")[0]}` : "Do it yourself"}
+                    <Icon name="chevron" size={13} className="text-muted transition group-open:rotate-180" />
+                  </summary>
+                  <div className="mt-3">
+                    <MainAction task={task} behalf />
+                  </div>
+                </details>
+              )}
               <HoldPanel task={task} heldBy={heldBy} />
+              <AskPanel taskId={task.id} status={task.status} late={lateDays >= 0} targets={ask.targets} asks={ask.list} />
             </div>
           </Card>
 

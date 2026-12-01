@@ -273,7 +273,7 @@ export function NewRequirement({ recipients }) {
   );
 }
 
-function Detail({ r, meId, staff, recipients, names }) {
+function Detail({ r, meId, staff, admin, recipients, names }) {
   const router = useRouter();
   const [note, setNote] = useState("");
   const [forward, setForward] = useState("");
@@ -290,7 +290,7 @@ function Detail({ r, meId, staff, recipients, names }) {
   const checker = r.to_id === meId && passIn && passIn.by !== r.from_id && passIn.by !== meId ? passIn.by : null;
   // …and when it comes back up to me, I approve it or send it back
   const lastStep = [...hist].reverse().find((h) => ["delivered", "approved", "sent_back", "forward", "status"].includes(h.type));
-  const toCheck = open && r.to_id === meId && lastStep?.type === "delivered" && lastStep.review && lastStep.for === meId ? lastStep : null;
+  const toCheck = open && (r.to_id === meId || admin) && lastStep?.type === "delivered" && lastStep.review && lastStep.for === r.to_id ? lastStep : null;
   const act = (change) =>
     start(async () => {
       const res = await changeRequirement(r.id, { ...change, ...(note.trim() ? { note } : {}) });
@@ -351,7 +351,7 @@ function Detail({ r, meId, staff, recipients, names }) {
       {toCheck && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand/40 bg-brand/5 p-3">
           <span className="min-w-0 flex-1 text-[12.5px]">
-            <b>{first(names[toCheck.by])}</b> finished it — check the work above, then send it to {first(names[r.from_id])}.
+            <b>{first(names[toCheck.by])}</b> finished it{r.to_id !== meId ? ` (waiting on ${first(names[r.to_id])})` : ""} — check the work above, then send it to {first(names[r.from_id])}.
           </span>
           <button disabled={pending} onClick={() => act({ approve: true })} className="btn-primary btn-sm">
             <Icon name="check" size={13} /> Approve &amp; send to {first(names[r.from_id])}
@@ -439,7 +439,7 @@ function Detail({ r, meId, staff, recipients, names }) {
   );
 }
 
-export default function RequirementBoard({ items, meId, staff, recipients, names, openId, box, show }) {
+export default function RequirementBoard({ items, meId, staff, admin = false, recipients, names, openId, box, show }) {
   const router = useRouter();
   const [open, setOpen] = useState(openId || null);
   const [read, setRead] = useState([]); // opened in this tab — their "new" dot goes straight away
@@ -504,7 +504,7 @@ export default function RequirementBoard({ items, meId, staff, recipients, names
               <Pill status={r.status} />
               <Icon name="chevron" size={14} className={`shrink-0 text-faint transition ${isOpen ? "rotate-180" : ""}`} />
             </button>
-            {isOpen && <Detail r={r} meId={meId} staff={staff} recipients={recipients} names={names} />}
+            {isOpen && <Detail r={r} meId={meId} staff={staff} admin={admin} recipients={recipients} names={names} />}
           </li>
         );
       })}

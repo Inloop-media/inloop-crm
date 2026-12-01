@@ -8,6 +8,7 @@ import TaskDesk from "@/components/TaskDesk";
 import { filterHref, filterTasks } from "@/lib/taskFilters";
 import QuickAssign from "@/components/QuickAssign";
 import { listBrands } from "@/lib/brands";
+import UpdateRequests from "@/components/UpdateRequests";
 import TeamToCheck from "@/components/TeamToCheck";
 import TeamTasks from "@/components/TeamTasks";
 import { requireMember } from "@/lib/auth";
@@ -107,6 +108,7 @@ export default async function TasksPage({ searchParams }) {
       <div className="page max-w-5xl">
         <PageTop title="My tasks" sub="Do now first. Press Start when you begin; when it's ready, open the task, upload the file and submit." />
         <div className="rise mb-5 flex flex-col gap-5">
+          <UpdateRequests me={me} />
           <TeamToCheck me={me} />
           <TeamTasks me={me} />
         </div>

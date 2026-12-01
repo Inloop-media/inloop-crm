@@ -16,7 +16,7 @@ const DURATIONS = [15, 30, 45, 60, 90, 120];
 
 function whoLine(m) {
   if (m.groups.length) return m.groups.join(", ");
-  if (m.people.length === 1) return m.mine ? `One-on-one with ${m.people[0]}` : `One-on-one with ${m.organizer}`;
+  if (m.people.length === 1) return m.mine || !m.invited ? `One-on-one with ${m.people[0]}` : `One-on-one with ${m.organizer}`;
   return m.people.slice(0, 3).join(", ") + (m.people.length > 3 ? ` +${m.people.length - 3}` : "");
 }
 
@@ -40,7 +40,7 @@ function MeetingRow({ m, now }) {
         </div>
         {error && <div className="text-[11px] text-rose-400">{error}</div>}
       </div>
-      {m.mine && (
+      {m.can_cancel && (
         <button
           type="button"
           disabled={busy}

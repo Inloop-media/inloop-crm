@@ -73,7 +73,7 @@ export async function getTask(me, id) {
   Object.assign(t, flagged);
   const [{ data: files }, { data: events }] = await Promise.all([
     db().from("task_files").select("*, uploader:members(name)").eq("task_id", id).order("created_at"),
-    db().from("task_events").select("id, type, data, created_at, actor:members(name)").eq("task_id", id).order("created_at", { ascending: false }).limit(100),
+    db().from("task_events").select("id, task_id, type, data, created_at, actor_id, actor:members(name)").eq("task_id", id).order("created_at", { ascending: false }).limit(100),
   ]);
   const paths = (files || []).filter((f) => f.storage_path).map((f) => f.storage_path);
   let signed = {};

@@ -6,7 +6,7 @@ import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { addEvents } from "@/lib/leads";
 import { BUCKET, queueJob } from "@/lib/proposals";
-import { canEnterCommercials, canSeeProposal, canWorkOnProposal, isStrategist } from "@/lib/permissions";
+import { canEnterCommercials, canSeeProposal, canWorkOnProposal, isAdmin, isStrategist } from "@/lib/permissions";
 import { DOC_KINDS, IMAGE_EXT } from "@/lib/constants";
 import { announce } from "@/lib/updates";
 
@@ -31,7 +31,7 @@ const refresh = (leadId) => {
 /** A strategist claims a shared brief. First one wins. */
 export async function pickUpBrief(leadId) {
   const me = await requireMember();
-  if (!isStrategist(me)) return { ok: false, error: "Only creative strategists can pick up briefs." };
+  if (!isStrategist(me) && !isAdmin(me)) return { ok: false, error: "Only creative strategists and admin can pick up briefs." };
   const { data } = await db()
     .from("proposals")
     .update({ strategist_id: me.id, picked_up_at: new Date().toISOString(), stage: "picked_up", updated_at: new Date().toISOString() })

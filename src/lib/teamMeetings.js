@@ -92,14 +92,18 @@ export async function createTeamMeeting(me, input) {
   return { ok: true, id: row.id, invited: guests.length };
 }
 
-/** Upcoming (and just-started) meetings this person organises or is invited to, soonest first. */
-export async function myTeamMeetings(meId) {
+/**
+ * Upcoming (and just-started) meetings this person organises or is invited to, soonest first. `everyone` (admin):
+ * the whole company's, so one can be cancelled when its organiser is away — the agenda of ones they aren't in stays hidden.
+ */
+export async function myTeamMeetings(meId, { everyone = false } = {}) {
   const since = new Date(Date.now() - 60 * 60e3).toISOString();
   const [{ data: invited, error }, { data: organised }] = await Promise.all([
     db().from("team_meeting_people").select("meeting_id").eq("member_id", meId),
-    db().from("team_meetings").select("id").eq("organizer_id", meId).gte("ends_at", since),
+    everyone ? db().from("team_meetings").select("id").is("cancelled_at", null).gte("ends_at", since).order("starts_at").limit(50) : db().from("team_meetings").select("id").eq("organizer_id", meId).gte("ends_at", since),
   ]);
   if (error) return [];
+  const asked = new Set((invited || []).map((r) => r.meeting_id));
   const ids = [...new Set([...(invited || []).map((r) => r.meeting_id), ...(organised || []).map((r) => r.id)])];
   if (!ids.length) return [];
   const { data } = await db()
@@ -109,18 +113,20 @@ export async function myTeamMeetings(meId) {
     .is("cancelled_at", null)
     .gte("ends_at", since)
     .order("starts_at")
-    .limit(20);
+    .limit(everyone ? 50 : 20);
   const groupIds = [...new Set((data || []).flatMap((m) => m.group_ids || []))];
   const { data: groups } = groupIds.length ? await db().from("groups").select("id, name").in("id", groupIds) : { data: [] };
   const gName = Object.fromEntries((groups || []).map((g) => [g.id, g.name]));
   return (data || []).map((m) => ({
     id: m.id,
     title: m.title,
-    agenda: m.agenda,
+    agenda: m.organizer_id === meId || asked.has(m.id) ? m.agenda : "",
     starts_at: m.starts_at,
     ends_at: m.ends_at,
     meet_link: m.meet_link,
     mine: m.organizer_id === meId,
+    invited: asked.has(m.id),
+    can_cancel: everyone || m.organizer_id === meId,
     organizer: m.organizer?.name || "",
     groups: (m.group_ids || []).map((id) => gName[id]).filter(Boolean),
     people: (m.team_meeting_people || []).map((p) => p.member?.name).filter(Boolean),

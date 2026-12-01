@@ -1,3 +1,4 @@
+import UpdateRequests from "@/components/UpdateRequests";
 import Link from "next/link";
 import UserHome from "@/components/UserHome";
 import HeadHome, { ReviewRow } from "@/components/HeadHome";
@@ -134,6 +135,7 @@ function AdminTop({ me }) {
   return (
     <div className="flex flex-col gap-4">
       <BrandMonth />
+      <UpdateRequests me={me} />
       <CalendarPicks me={me} />
       <GroupCards me={me} />
     </div>
@@ -144,6 +146,7 @@ function AdminTop({ me }) {
 function Side({ me, desk = false }) {
   return (
     <>
+      <UpdateRequests me={me} />
       <CalendarPicks me={me} />
       {!desk && <TeamToCheck me={me} />}
       {!desk && <TeamTasks me={me} />}

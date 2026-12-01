@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import TaskView from "@/components/TaskView";
 import { requireMember } from "@/lib/auth";
 import { getTask, listMakers } from "@/lib/tasks";
-import { canAssignTasks } from "@/lib/permissions";
+import { asksOf, askTargets } from "@/lib/updateAsks";
+import { canAskUpdate, canAssignTasks } from "@/lib/permissions";
 
 export async function generateMetadata({ params }) {
   const { id } = await params;
@@ -21,5 +22,12 @@ export default async function TaskPage({ params }) {
   const people = head ? await listMakers(me) : [];
   // Ananya-style team lead: their check comes first
   const leadCheck = Boolean(task.with_lead && (task.lead_ids || []).includes(me.id));
-  return <TaskView task={task} head={head} mine={mine} leadCheck={leadCheck} people={people} />;
+  const asker = canAskUpdate(me);
+  const asks = asksOf(task.events);
+  const ask = {
+    targets: asker && task.status !== "done" ? await askTargets(task, me.id) : [],
+    list: asker ? asks : [],
+    mine: task.status === "done" ? null : asks.find((a) => a.to === me.id && !a.reply) || null,
+  };
+  return <TaskView task={task} head={head} mine={mine} leadCheck={leadCheck} ask={ask} admin={me.role === "admin"} people={people} />;
 }

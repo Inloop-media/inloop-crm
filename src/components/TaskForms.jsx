@@ -161,7 +161,7 @@ export function StatusSelect({ task, canChange }) {
 }
 
 /** The one big button for the person doing the task: start it, or submit it for review. */
-export function MainAction({ task }) {
+export function MainAction({ task, behalf = false }) {
   const { pending, error, run } = useRun();
   const s = task.status;
   if (s === "assigned" || s === "revision")
@@ -170,7 +170,7 @@ export function MainAction({ task }) {
         <button onClick={() => run(() => setTaskStatus(task.id, "in_progress"))} disabled={pending} className="btn-primary w-full justify-center py-3 text-[14px]">
           <Icon name="arrow" size={15} /> {pending ? "Starting…" : s === "revision" ? "Start fixing" : "Start working"}
         </button>
-        <p className="mt-2 text-center text-[11.5px] text-muted">Tell your manager you&apos;ve begun</p>
+        <p className="mt-2 text-center text-[11.5px] text-muted">{behalf ? "Marks it in progress" : "Tell your manager you've begun"}</p>
         {error && <p className="mt-2 text-center text-xs text-rose-400">{error}</p>}
       </div>
     );

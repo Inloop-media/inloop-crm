@@ -119,6 +119,7 @@ export default async function CrmLayout({ children }) {
   if (canUseLeadBots(me)) bots.push({ href: "/bots/linkedin", label: "LinkedIn leads", icon: "leads" }, { href: "/bots/real-estate", label: "Real estate leads", icon: "brand" });
   const admin = [];
   if (feeds.length) admin.push({ href: "/updates", label: "Updates", icon: "slack", badge: feeds.reduce((n, g) => n + g.unread, 0) });
+  if (me.role === "admin") admin.push({ href: "/cover", label: "Cover for someone", icon: "refresh" });
   if (canManageTeam(me)) admin.push({ href: "/team", label: "Team", icon: "team" });
   if (me.role === "admin") admin.push({ href: "/feedback", label: "Feedback", icon: "alert", badge: feedbackCount });
   // Heads see the groups they run, each with its own page

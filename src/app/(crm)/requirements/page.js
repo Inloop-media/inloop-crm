@@ -2,7 +2,7 @@
 import { FilterPills, PageTop } from "@/components/Desk";
 import RequirementBoard, { NewRequirement } from "@/components/RequirementBoard";
 import { requireMember } from "@/lib/auth";
-import { OPEN_REQ, listRequirements, memberNames, recipients, requirementCounts } from "@/lib/requirements";
+import { OPEN_REQ, listRequirements, memberNames, passTargets, recipients, requirementCounts } from "@/lib/requirements";
 
 export const metadata = { title: "Requirements" };
 
@@ -10,7 +10,7 @@ export default async function RequirementsPage({ searchParams }) {
   const sp = await searchParams;
   const me = await requireMember();
   const staff = me.role === "admin" || me.role === "ops";
-  const [to, counts] = await Promise.all([recipients(me), requirementCounts(me.id)]);
+  const [to, passTo, counts] = await Promise.all([recipients(me), passTargets(me), requirementCounts(me.id)]);
   // Heads / team leads land on what was sent to them; everyone else on what they asked for
   const receives = staff || (me.ledGroups || []).length > 0 || (me.leadGroups || []).length > 0 || counts.inbox > 0;
   // …unless nothing is waiting on them but someone replied on what they asked for
@@ -47,7 +47,7 @@ export default async function RequirementsPage({ searchParams }) {
       {missing ? (
         <p className="card p-6 text-sm text-muted">Requirements aren&apos;t set up yet — run migration 019 in Supabase.</p>
       ) : (
-        <RequirementBoard key={`${box}-${show}`} items={shown} meId={me.id} staff={staff} recipients={to} names={names} openId={sp.open} box={box} show={show} />
+        <RequirementBoard key={`${box}-${show}`} items={shown} meId={me.id} staff={staff} admin={me.role === "admin"} recipients={passTo} names={names} openId={sp.open} box={box} show={show} />
       )}
       {!to.length && box === "sent" && !missing && (
         <p className="mt-4 text-center text-xs text-muted">You don&apos;t have a team lead or manager yet. Once you&apos;re in a group with one (Team page), you can send them requirements.</p>
