@@ -68,6 +68,17 @@ async function signFiles(items) {
   }));
 }
 
+/** The person asking uploads a reference document, before the requirement exists (it's sent with it). */
+export async function reqRefUploadUrl(me, fileName, size) {
+  if (!(size > 0) || size > REQ_MAX_FILE) return { ok: false, error: `"${String(fileName || "File").slice(0, 80)}" can't be attached — files must be under 50 MB.` };
+  const safe = String(fileName || "file").trim().slice(0, 120).replace(/[^\w.\-]+/g, "_") || "file";
+  const path = `${refPrefix(me.id)}${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
+  const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, path: data.path, token: data.token };
+}
+const refPrefix = (meId) => `req/new/${meId}/`;
+
 /** The receiver uploads a file for a requirement (signed upload URL, straight to storage). */
 export async function reqUploadUrl(me, id, fileName, size) {
   const { data: r } = await db().from("requirements").select("id, to_id").eq("id", id).maybeSingle();
@@ -143,6 +154,11 @@ export async function createRequirement(me, input) {
   const to = await recipients(me);
   const target = to.find((r) => r.id === input.to_id);
   if (!target) return { ok: false, error: "Pick your team lead or manager." };
+  // Reference documents: kept on the "created" step, so whoever it's passed to has them too
+  const files = (Array.isArray(input.files) ? input.files : [])
+    .filter((f) => typeof f?.path === "string" && f.path.startsWith(refPrefix(me.id)) && !f.path.includes(".."))
+    .slice(0, 20)
+    .map((f) => ({ path: f.path, name: clean(f.name || "file", 200), size: Number(f.size) || 0, type: clean(f.type, 100) }));
   const row = {
     title,
     details: clean(input.details, 4000),
@@ -151,11 +167,11 @@ export async function createRequirement(me, input) {
     from_id: me.id,
     to_id: target.id,
     needed_by: /^\d{4}-\d{2}-\d{2}$/.test(input.needed_by || "") ? input.needed_by : null,
-    history: [{ at: new Date().toISOString(), by: me.id, type: "created" }],
+    history: [{ at: new Date().toISOString(), by: me.id, type: "created", ...(files.length ? { files } : {}) }],
   };
   const { data, error } = await db().from("requirements").insert(row).select("id").single();
   if (error) return { ok: false, error: /requirements/.test(error.message) ? "Requirements aren't set up yet — run migration 019 in Supabase." : error.message };
-  after(() => pushTo([target.id], { title: `${row.priority === "high" ? "🔴" : "📌"} ${me.name} needs something`, body: title, url: `/requirements?box=inbox&open=${data.id}`, tag: `req-${data.id}` }));
+  after(() => pushTo([target.id], { title: `${row.priority === "high" ? "🔴" : "📌"} ${me.name} needs something`, body: files.length ? `${title} · 📎 ${files.length} file${files.length > 1 ? "s" : ""}` : title, url: `/requirements?box=inbox&open=${data.id}`, tag: `req-${data.id}` }));
   return { ok: true, id: data.id };
 }
 
@@ -268,7 +284,9 @@ export async function updateRequirement(me, id, change) {
     const target = up.find((x) => x.id === change.forward);
     if (!target || target.id === r.from_id) return { ok: false, error: "You can pass it to your manager or another manager." };
     patch.to_id = target.id;
-    Object.assign(event, { type: "forward", to: target.id, ...(note ? { note } : {}) });
+    // Their own brief for the person it goes to, on top of what was asked
+    const brief = clean(change.brief, 4000);
+    Object.assign(event, { type: "forward", to: target.id, ...(brief ? { brief } : {}), ...(note ? { note } : {}) });
     notify = [target.id, r.from_id, ...forwarders];
     push = { title: `📌 ${me.name} passed you a requirement`, body: r.title };
   } else if (note) {

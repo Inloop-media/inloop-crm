@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { pingLive } from "@/lib/live";
 import { requireMember } from "@/lib/auth";
-import { createRequirement, markRequirementSeen, reqUploadUrl, updateRequirement } from "@/lib/requirements";
+import { createRequirement, markRequirementSeen, reqRefUploadUrl, reqUploadUrl, updateRequirement } from "@/lib/requirements";
 
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
 
@@ -27,6 +27,12 @@ export async function changeRequirement(id, change) {
     pingLive("requirements");
   }
   return r;
+}
+
+/** Signed upload URL for a reference document of a requirement that's being written. */
+export async function requirementRefUploadUrl(name, size) {
+  const me = await requireMember();
+  return reqRefUploadUrl(me, name, Number(size) || 0);
 }
 
 /** Signed upload URL for a file the receiver sends back with a requirement. */

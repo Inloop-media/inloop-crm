@@ -5,8 +5,9 @@ import Linkify from "@/components/Linkify";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
+import TaskFilesField from "@/components/TaskFilesField";
 import { Avatar } from "@/components/ui";
-import { addRequirement, changeRequirement, requirementUploadUrl, seenRequirement } from "@/app/(crm)/requirements/actions";
+import { addRequirement, changeRequirement, requirementRefUploadUrl, requirementUploadUrl, seenRequirement } from "@/app/(crm)/requirements/actions";
 import { createClient } from "@/lib/supabase/browser";
 
 const MAX_FILE = 50 * 1024 * 1024;
@@ -162,6 +163,8 @@ export function NewRequirement({ recipients }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ to_id: recipients[0]?.id || "", title: "", details: "", category: "other", priority: "medium", needed_by: "" });
+  const [files, setFiles] = useState([]); // reference documents
+  const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   const set = (k) => (e) => setF((v) => ({ ...v, [k]: e.target.value }));
@@ -177,9 +180,28 @@ export function NewRequirement({ recipients }) {
             className="pop relative flex max-h-[90svh] w-full max-w-lg flex-col gap-3 overflow-y-auto p-5"
             onSubmit={(e) => {
               e.preventDefault();
+              if (files.length > 20) return setError("Attach up to 20 documents.");
               start(async () => {
-                const r = await addRequirement(f);
-                if (!r.ok) return setError(r.error);
+                setError("");
+                try {
+                  const uploaded = [];
+                  for (const [i, file] of files.entries()) {
+                    setBusy(`Uploading ${i + 1} of ${files.length}…`);
+                    const u = await requirementRefUploadUrl(file.name, file.size);
+                    if (!u.ok) return setError(u.error);
+                    const { error: upErr } = await createClient().storage.from("lead-docs").uploadToSignedUrl(u.path, u.token, file, { contentType: file.type || undefined });
+                    if (upErr) return setError(`"${file.name}" didn't upload: ${upErr.message}`);
+                    uploaded.push({ path: u.path, name: file.name, size: file.size, type: file.type });
+                  }
+                  setBusy("Sending…");
+                  const r = await addRequirement({ ...f, files: uploaded });
+                  if (!r.ok) return setError(r.error);
+                } catch {
+                  return setError("Couldn't send — check your internet and try again.");
+                } finally {
+                  setBusy("");
+                }
+                setFiles([]);
                 setOpen(false);
                 setF((v) => ({ ...v, title: "", details: "", needed_by: "" }));
                 setError("");
@@ -234,13 +256,14 @@ export function NewRequirement({ recipients }) {
                 <input type="date" className="field" value={f.needed_by} onChange={set("needed_by")} />
               </label>
             </div>
+            <TaskFilesField files={files} setFiles={setFiles} title="Documents for reference (optional)" what="PDFs, photos, sheets, any document" drop="Drop to attach to this requirement" />
             {error && <p className="text-xs text-rose-400">{error}</p>}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className="btn-ghost btn-sm">
                 Cancel
               </button>
               <button disabled={pending} className="btn-primary btn-sm">
-                <Icon name="arrow" size={13} /> {pending ? "Sending…" : "Send"}
+                <Icon name="arrow" size={13} /> {pending ? busy || "Sending…" : "Send"}
               </button>
             </div>
           </form>
@@ -254,12 +277,14 @@ function Detail({ r, meId, staff, recipients, names }) {
   const router = useRouter();
   const [note, setNote] = useState("");
   const [forward, setForward] = useState("");
+  const [brief, setBrief] = useState(""); // their own brief when passing it on
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   const receiver = r.to_id === meId || staff;
   const requester = r.from_id === meId;
   const open = ["open", "in_progress"].includes(r.status);
   const hist = r.history || [];
+  const refs = hist.find((h) => h.type === "created")?.files || [];
   // Passed down a chain: whoever passed it to me checks my work before it goes back to the requester
   const passIn = [...hist].reverse().find((h) => h.type === "forward" && h.to === meId);
   const checker = r.to_id === meId && passIn && passIn.by !== r.from_id && passIn.by !== meId ? passIn.by : null;
@@ -272,6 +297,7 @@ function Detail({ r, meId, staff, recipients, names }) {
       if (!res.ok) return setError(res.error);
       setNote("");
       setForward("");
+      setBrief("");
       setError("");
       router.refresh();
     });
@@ -291,6 +317,24 @@ function Detail({ r, meId, staff, recipients, names }) {
   return (
     <div className="mt-3 flex flex-col gap-3 border-t border-line pt-3">
       {r.details && <p className="whitespace-pre-wrap break-words text-[13px] text-ink/85"><Linkify text={r.details} /></p>}
+      {refs.length > 0 && (
+        <div>
+          <p className="text-[12px] font-medium text-muted">Documents for reference</p>
+          <Delivered files={refs} />
+        </div>
+      )}
+      {hist
+        .filter((h) => h.type === "forward" && h.brief)
+        .map((h) => (
+          <div key={h.at} className="rounded-xl border border-amber-500/30 bg-amber-500/[0.07] px-3 py-2.5">
+            <p className="text-[12px] font-medium text-amber-600 dark:text-amber-400">
+              {h.by === meId ? "Your brief" : `Brief from ${first(names[h.by])}`} for {h.to === meId ? "you" : first(names[h.to])}
+            </p>
+            <p className="mt-1 whitespace-pre-wrap break-words text-[13px]">
+              <Linkify text={h.brief} />
+            </p>
+          </div>
+        ))}
       <ol className="flex flex-col gap-1.5">
         {(r.history || []).map((h, i) => (
           <li key={i} className="flex gap-2 text-[12px]">
@@ -371,12 +415,26 @@ function Detail({ r, meId, staff, recipients, names }) {
                 </option>
               ))}
             </select>
-            <button disabled={pending || !forward} onClick={() => act({ forward })} className="btn-ghost btn-sm">
-              Pass
-            </button>
           </span>
         )}
       </div>
+      {forward && receiver && open && !toCheck && (
+        <div className="flex flex-col gap-2 rounded-2xl border border-line p-3">
+          <label className="flex flex-col gap-1.5 text-[12.5px] font-medium">
+            Your brief for {first(passTo.find((x) => x.id === forward)?.name)} (optional)
+            <textarea className="field min-h-[84px] text-[13px] font-normal" maxLength={4000} placeholder="What to do, how you want it, links…" value={brief} onChange={(e) => setBrief(e.target.value)} autoFocus />
+          </label>
+          <p className="text-[11.5px] text-muted">It goes along with what was asked{refs.length ? " and the documents" : ""}. Everyone on this requirement can read it.</p>
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={pending} onClick={() => (setForward(""), setBrief(""))} className="btn-ghost btn-sm">
+              Cancel
+            </button>
+            <button type="button" disabled={pending} onClick={() => act({ forward, brief })} className="btn-primary btn-sm">
+              <Icon name="arrow" size={13} /> {pending ? "Passing…" : `Pass to ${first(passTo.find((x) => x.id === forward)?.name)}`}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -436,6 +494,11 @@ export default function RequirementBoard({ items, meId, staff, recipients, names
               {(r.history || []).some((h) => h.type === "delivered") && (
                 <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-400" title="Files sent back">
                   <Icon name="paperclip" size={11} /> {(r.history || []).filter((h) => h.type === "delivered").reduce((n, h) => n + (h.files || []).length + (h.links || []).length, 0)}
+                </span>
+              )}
+              {(r.history || []).find((h) => h.type === "created")?.files?.length > 0 && (
+                <span className="flex shrink-0 items-center gap-1 rounded-full bg-panel-2 px-2 py-0.5 text-[11px] text-muted" title="Documents attached for reference">
+                  <Icon name="paperclip" size={11} /> {r.history.find((h) => h.type === "created").files.length}
                 </span>
               )}
               <Pill status={r.status} />
