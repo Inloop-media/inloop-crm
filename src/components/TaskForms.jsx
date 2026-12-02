@@ -254,7 +254,7 @@ export function HoldPanel({ task, heldBy = "" }) {
 }
 
 /** Deliverable files per revision, upload + link. */
-export function TaskFiles({ task, canUpload }) {
+export function TaskFiles({ task, canUpload, canDownload = true }) {
   const { pending, error, setError, run } = useRun();
   const fileRef = useRef(null);
   const [progress, setProgress] = useState("");
@@ -320,12 +320,15 @@ export function TaskFiles({ task, canUpload }) {
                     {f.size > 0 && <span className="text-faint"> · {kb(f.size)}</span>}
                   </div>
                 </a>
-                <div className="px-2 pb-2 pt-1">
-                  {/* The picture itself opens the file */}
-                  <a href={f.download || f.href} target={f.download ? undefined : "_blank"} rel="noreferrer" className="btn-ghost btn-sm w-full justify-center">
-                    <Icon name={f.download ? "download" : "external"} size={13} /> {f.download ? "Download" : "Open"}
-                  </a>
-                </div>
+                {/* The person who uploaded the work has it already: no Download for them */}
+                {(canDownload || !f.download) && (
+                  <div className="px-2 pb-2 pt-1">
+                    {/* The picture itself opens the file */}
+                    <a href={f.download || f.href} target={f.download ? undefined : "_blank"} rel="noreferrer" className="btn-ghost btn-sm w-full justify-center">
+                      <Icon name={f.download ? "download" : "external"} size={13} /> {f.download ? "Download" : "Open"}
+                    </a>
+                  </div>
+                )}
                 {!locked && canUpload && (
                   <button
                     onClick={() => run(() => removeTaskFile(f.id))}

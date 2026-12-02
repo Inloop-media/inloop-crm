@@ -325,7 +325,7 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
           )}
 
           <Card title={mine ? "Your work" : "Work"} sub={mine ? "Files, a link or a note — then submit" : "Files, links and notes, by version"}>
-            <TaskFiles task={task} canUpload={mine || head} />
+            <TaskFiles task={task} canUpload={mine || head} canDownload={!mine} />
           </Card>
 
           <Card title="Activity" sub={`${task.events.length} update${task.events.length === 1 ? "" : "s"}`}>
