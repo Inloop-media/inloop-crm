@@ -9,7 +9,8 @@ import Linkify from "@/components/Linkify";
 import DrivePicker from "@/components/DrivePicker";
 import { setTaskFolders } from "@/app/(crm)/drive/actions";
 import { createClient } from "@/lib/supabase/browser";
-import { addTaskFile, addTaskNote, createTask, holdTask, leadReview, resumeTask, deleteTask, removeTaskFile, reviewTask, setTaskStatus, startTaskUpload, updateTask } from "@/app/(crm)/tasks/actions";
+import TaskFilesField, { uploadTaskFiles } from "@/components/TaskFilesField";
+import { addTaskFile, addTaskInstruction, addTaskNote, createTask, holdTask, leadReview, resumeTask, deleteTask, removeTaskFile, reviewTask, setTaskStatus, startTaskUpload, updateTask } from "@/app/(crm)/tasks/actions";
 import { MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, TASK_KINDS, TASK_STATUSES } from "@/lib/constants";
 
 const KIND_GROUP = { head: "Managers / CBOs", design: "Designers", development: "Developers", video: "Video editors", production: "Production", performance: "Performance", social: "Social media", strategy: "Creative strategists", sales: "Sales", execution: "CBO" };
@@ -544,6 +545,10 @@ export function TaskAdmin({ task, people }) {
   const [assignee, setAssignee] = useState(task.assignee_id || "");
   const [priority, setPriority] = useState(task.priority || "medium");
   const [saved, setSaved] = useState(false);
+  // A new note and files (images, references) for the person doing it
+  const [note, setNote] = useState("");
+  const [files, setFiles] = useState([]);
+  const [uploading, setUploading] = useState("");
   const startFolders = (task.folders || []).map((f) => ({ drive_id: f.drive_id, path: f.path, note: f.note || "" }));
   const [folders, setFolders] = useState(startFolders);
   const foldersChanged = JSON.stringify(folders) !== JSON.stringify(startFolders);
@@ -555,7 +560,7 @@ export function TaskAdmin({ task, people }) {
     ...(priority !== (task.priority || "medium") ? { priority } : {}),
     ...(assignee !== (task.assignee_id || "") ? { assignee_id: assignee } : {}),
   };
-  const changed = Object.keys(patch).length > 0 || foldersChanged;
+  const changed = Object.keys(patch).length > 0 || foldersChanged || Boolean(note.trim()) || files.length > 0;
   // Posting tasks come from the calendar and shoots from a request — their type stays as it is
   const fixedKind = ["posting", "shoot"].includes(task.kind);
   return (
@@ -580,6 +585,12 @@ export function TaskAdmin({ task, people }) {
         <span className="text-xs text-muted">Brief</span>
         <textarea className="field resize-y" rows={4} maxLength={8000} placeholder="Copy, references, sizes, links…" value={brief} onChange={(e) => setBrief(e.target.value)} />
       </label>
+      <label className="flex flex-col gap-1.5">
+        <span className="text-xs text-muted">Add notes</span>
+        <textarea className="field resize-y" rows={3} maxLength={8000} placeholder="Important notes, instructions, changes… shown on the task" value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      {/* Not drag-anywhere here: dropping on the page uploads the work itself */}
+      <TaskFilesField files={files} setFiles={setFiles} title="Attach images / files" what="references, images, copy" canDrop={false} />
       <div className="flex flex-col gap-1.5">
         <span className="text-xs text-muted">Google Drive folders</span>
         <DrivePicker brandId={task.brand_id} value={folders} onChange={setFolders} />
@@ -606,7 +617,21 @@ export function TaskAdmin({ task, people }) {
                   const f = await setTaskFolders(task.id, folders);
                   if (!f.ok) return f;
                 }
-                return Object.keys(patch).length ? updateTask(task.id, patch) : { ok: true };
+                if (Object.keys(patch).length) {
+                  const u = await updateTask(task.id, patch);
+                  if (!u.ok) return u;
+                }
+                if (note.trim()) {
+                  const n = await addTaskInstruction(task.id, note);
+                  if (!n.ok) return n;
+                  setNote("");
+                }
+                if (files.length) {
+                  const up = await uploadTaskFiles(task.id, files, setUploading);
+                  if (!up.ok) return { ok: false, error: up.error.replace("Task given, but", "Saved, but") };
+                  setFiles([]);
+                }
+                return { ok: true };
               },
               () => (setSaved(true), setTimeout(() => setSaved(false), 4000)),
             );
@@ -614,7 +639,7 @@ export function TaskAdmin({ task, people }) {
           disabled={pending || !changed || !title.trim()}
           className="btn-primary btn-sm"
         >
-          {pending ? "Saving…" : "Save changes"}
+          {uploading || (pending ? "Saving…" : "Save changes")}
         </button>
         {saved && !changed && (
           <span className="flex items-center gap-1 text-xs text-emerald-500">

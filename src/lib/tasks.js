@@ -91,7 +91,7 @@ export async function getTask(me, id) {
     db().from("calendar_items").select("notes").eq("task_id", id).limit(1),
   ]);
   const notes = post?.[0]?.notes || "";
-  return { ...t, files: (files || []).map((f) => fileLinks(f, signed)), events: events || [], raws, forTask, folders: folders || [], notes: (t.brief || "").includes(notes) ? "" : notes };
+  return { ...t, files: (files || []).map((f) => fileLinks(f, signed)), events: events || [], raws, forTask, folders: folders || [], notes: (t.brief || "").includes(notes) ? "" : notes, instructions: (events || []).filter((e) => e.type === "instruction" && e.data?.text).reverse() };
 }
 
 /**

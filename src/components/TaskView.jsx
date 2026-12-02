@@ -23,6 +23,7 @@ export const EVENT = {
   status: (d) => `moved it to ${TASK_STATUSES[d.to]?.label || String(d.to || "").replace("_", " ")}`,
   file: (d) => `uploaded ${d.name}`,
   note: () => "added a note",
+  instruction: () => "added a note for the task",
   ask: (d) => `asked ${d.to_name || "someone"} for an update`,
   ask_reply: () => "replied with an update",
   hold: () => "put it on hold",
@@ -283,14 +284,26 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
 
           {raws.length > 0 && <RawFiles raws={raws} />}
 
-          {task.notes && (
+          {(task.notes || (task.instructions || []).length > 0) && (
             <section className="rounded-[22px] border border-amber-500/30 bg-amber-500/[0.07] p-6">
               <p className="flex items-center gap-2 text-[14px] font-semibold text-amber-600 dark:text-amber-400">
                 <Icon name="brief" size={15} /> Notes
               </p>
-              <p className="mt-2 whitespace-pre-wrap break-words text-[14.5px] leading-relaxed">
-                <Linkify text={task.notes} />
-              </p>
+              {task.notes && (
+                <p className="mt-2 whitespace-pre-wrap break-words text-[14.5px] leading-relaxed">
+                  <Linkify text={task.notes} />
+                </p>
+              )}
+              {(task.instructions || []).map((n) => (
+                <div key={n.id} className="mt-3 border-t border-amber-500/20 pt-3 first:mt-2 first:border-0 first:pt-0">
+                  <p className="whitespace-pre-wrap break-words text-[14.5px] leading-relaxed">
+                    <Linkify text={n.data.text} />
+                  </p>
+                  <p className="mt-1 text-[11.5px] text-muted">
+                    {n.actor?.name || "—"} · {ago(n.created_at)}
+                  </p>
+                </div>
+              ))}
             </section>
           )}
 

@@ -540,6 +540,19 @@ export async function addTaskNote(id, text) {
   return { ok: true };
 }
 
+/** Managers: a note for the person doing the task (instructions, changes), shown in the task's Notes. */
+export async function addTaskInstruction(id, text) {
+  const me = await requireMember();
+  const task = await loadTask(id);
+  if (!task || !canAssignTasks(me)) return { ok: false, error: "You can't add notes to this task." };
+  const body = str(text, 8000);
+  if (!body) return { ok: false, error: "Write the note first." };
+  await logTask(id, me.id, "instruction", { text: body });
+  if (task.assignee_id && task.assignee_id !== me.id) after(() => notifyTask([task.assignee_id], task, "📝 New note on your task", `${me.name.split(" ")[0]}: ${body.slice(0, 120)}`));
+  refresh(task);
+  return { ok: true };
+}
+
 export async function removeTaskFile(fileId) {
   const me = await requireMember();
   if (!isUuid(fileId)) return { ok: false, error: "File not found." };

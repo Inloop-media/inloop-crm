@@ -27,14 +27,14 @@ export async function uploadTaskFiles(taskId, files, onProgress) {
   }
 }
 
-export default function TaskFilesField({ files, setFiles, title = "Files (optional)", what = "references, copy, raw footage", drop = "Drop to attach to this task" }) {
+export default function TaskFilesField({ files, setFiles, title = "Files (optional)", what = "references, copy, raw footage", drop = "Drop to attach to this task", canDrop = true }) {
   return (
     <div>
-      <FileDrop onFiles={(picked) => setFiles((cur) => [...cur, ...picked])} label={drop} hint={`${what[0].toUpperCase()}${what.slice(1)} — up to 50 MB each`} />
+      <FileDrop enabled={canDrop} onFiles={(picked) => setFiles((cur) => [...cur, ...picked])} label={drop} hint={`${what[0].toUpperCase()}${what.slice(1)} — up to 50 MB each`} />
       <span className="mb-1.5 block text-[12px] font-medium text-muted">{title}</span>
       <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line-strong px-4 py-3 text-[13px] text-muted transition hover:border-brand hover:text-ink">
         <Icon name="paperclip" size={15} />
-        {files.length ? `${files.length} file${files.length > 1 ? "s" : ""} attached — add more` : `Drag files here or click — ${what} (up to 50 MB each)`}
+        {files.length ? `${files.length} file${files.length > 1 ? "s" : ""} attached — add more` : `${canDrop ? "Drag files here or click" : "Click to pick files"} — ${what} (up to 50 MB each)`}
         <input
           type="file"
           multiple
