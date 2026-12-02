@@ -21,6 +21,41 @@ export async function posterFor() {
   return null;
 }
 
+const postDay = (item) => IST_DAY.format(new Date(`${item.publish_on}T00:00:00Z`));
+
+/** A posting task's title, brief and due time, all from its calendar post (so they follow the post when it changes). */
+function postingFields(item) {
+  const platforms = platformList(item.platform).map(platformLabel).join(", ") || "Instagram";
+  const brief = [
+    `Post on ${platforms} — ${postDay(item)}.`,
+    item.caption ? `Caption:\n${item.caption}` : item.caption_direction ? `Caption direction:\n${item.caption_direction}` : "",
+    item.cta_objective ? `CTA: ${item.cta_objective}` : "",
+    "The final files are on this task — download them, post, then press “Mark as posted”.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return { title: `Post: ${item.title || "content"}`.slice(0, 160), brief, due_at: new Date(`${item.publish_on}T19:00:00+05:30`).toISOString() };
+}
+
+/**
+ * A calendar post changed (new date, caption…) after its posting task was made: bring the posting task in step.
+ * Posting tasks already done are left alone. The poster is told when the date moved.
+ */
+export async function syncPosting(item, actor, dateMoved) {
+  const { data: tasks } = await db().from("tasks").select(TASK_FIELDS).eq("post_item_id", item.id).neq("status", "done");
+  for (const task of tasks || []) {
+    const next = postingFields(item);
+    const changes = Object.fromEntries(Object.entries(next).filter(([k, v]) => (k === "due_at" ? new Date(task.due_at || 0).toISOString() !== v : (task[k] || "") !== v)));
+    if (!Object.keys(changes).length) continue;
+    if (changes.due_at) Object.assign(changes, { due_soon_notified_at: null, overdue_notified_at: null });
+    const { error } = await db().from("tasks").update(changes).eq("id", task.id);
+    if (error) continue;
+    await logTask(task.id, actor.id, "edited", { fields: Object.keys(next).filter((k) => k in changes) });
+    if (task.assignee_id && task.assignee_id !== actor.id)
+      await notifyTask([task.assignee_id], { ...task, ...changes }, dateMoved ? "📅 Post date changed" : "✏️ Post details changed", dateMoved ? `Now goes out ${postDay(item)}` : "The caption or details changed — tap to read them.");
+  }
+}
+
 /** The calendar post a design / video task was made for (if any). */
 async function itemOfTask(taskId) {
   const { data } = await db().from("calendar_items").select("*").eq("task_id", taskId).maybeSingle();
@@ -39,24 +74,13 @@ export async function queuePosting(task, actor) {
   if (e1 || existing?.length) return null;
   const poster = await posterFor();
   if (!poster) return null;
-  const platforms = platformList(item.platform).map(platformLabel).join(", ") || "Instagram";
-  const day = IST_DAY.format(new Date(`${item.publish_on}T00:00:00Z`));
-  const brief = [
-    `Post on ${platforms} — ${day}.`,
-    item.caption ? `Caption:\n${item.caption}` : item.caption_direction ? `Caption direction:\n${item.caption_direction}` : "",
-    item.cta_objective ? `CTA: ${item.cta_objective}` : "",
-    "The final files are on this task — download them, post, then press “Mark as posted”.",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  const day = postDay(item);
   const row = {
     brand_id: item.brand_id,
-    title: `Post: ${item.title || "content"}`.slice(0, 160),
+    ...postingFields(item),
     kind: "posting",
-    brief,
     assignee_id: poster.id,
     assigned_by: actor.id,
-    due_at: new Date(`${item.publish_on}T19:00:00+05:30`).toISOString(),
     priority: task.priority || "medium",
     post_item_id: item.id,
   };
