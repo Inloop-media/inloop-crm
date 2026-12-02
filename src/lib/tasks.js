@@ -283,6 +283,9 @@ export async function reviewFiles(tasks) {
     signed = Object.fromEntries((s || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
   }
   const out = {};
-  for (const f of files) (out[f.task_id] ||= []).push(({ name, href, thumb, drive }) => ({ name, href, thumb, drive: Boolean(drive) }))(fileLinks(f, signed));
+  for (const f of files) {
+    const { name, href, thumb, drive } = fileLinks(f, signed);
+    (out[f.task_id] ||= []).push({ name, href, thumb, drive: Boolean(drive) });
+  }
   return out;
 }
