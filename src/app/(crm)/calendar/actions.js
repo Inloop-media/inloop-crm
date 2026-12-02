@@ -193,7 +193,7 @@ export async function deleteCalendarItem(id) {
   return { ok: true };
 }
 
-/** Admin / creative strategists: delete every post of a brand in one month. Tasks already given stay. */
+/** Admin / creative strategists: delete every post of a brand in one month that isn't a task yet. Posts already given as tasks stay. */
 export async function clearCalendarMonth(brandId, month) {
   const me = await requireMember();
   if (!canDeleteCalendar(me)) return { ok: false, error: "Only admin and the creative strategists can delete posts." };
@@ -206,7 +206,9 @@ export async function clearCalendarMonth(brandId, month) {
     .delete({ count: "exact" })
     .eq("brand_id", brandId)
     .gte("publish_on", monthStart(m))
-    .lt("publish_on", monthStart(shiftMonth(m, 1)));
+    .lt("publish_on", monthStart(shiftMonth(m, 1)))
+    // Posts already given as tasks stay, so the task keeps its place (and its status) on the calendar
+    .is("task_id", null);
   if (error) return { ok: false, error: error.message };
   refresh(brandId);
   return { ok: true, deleted: count || 0 };

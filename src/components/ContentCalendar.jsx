@@ -525,7 +525,7 @@ function ClearMonth({ brandId, month, monthName, count }) {
       type="button"
       disabled={busy}
       onClick={async () => {
-        if (!confirm(`Delete all ${count} post${count === 1 ? "" : "s"} of ${monthName} from this calendar? Tasks already given stay.`)) return;
+        if (!confirm(`Delete all ${count} post${count === 1 ? "" : "s"} of ${monthName} from this calendar? Posts already given as tasks stay on the calendar.`)) return;
         setBusy(true);
         const r = await clearCalendarMonth(brandId, month);
         setBusy(false);
