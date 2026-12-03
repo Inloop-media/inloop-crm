@@ -495,10 +495,18 @@ export async function replyUpdate(id, text) {
 }
 
 /** Upload URL for a deliverable / reference file on a task. */
+/** Who may add files to a task: the person doing it, the heads, whoever asked for a shoot, and its team lead (files with their feedback). */
+async function canAddFiles(me, task) {
+  if (!task) return false;
+  if (task.assignee_id === me.id || canAssignTasks(me) || (task.kind === "shoot" && task.assigned_by === me.id)) return true;
+  const [flag] = await withLeadFlags([task]);
+  return Boolean(flag?.lead_ids?.includes(me.id));
+}
+
 export async function startTaskUpload(id, fileName, size) {
   const me = await requireMember();
   const task = await loadTask(id);
-  if (!task || (task.assignee_id !== me.id && !canAssignTasks(me) && !(task.kind === "shoot" && task.assigned_by === me.id))) return { ok: false, error: "This task isn't yours." };
+  if (!(await canAddFiles(me, task))) return { ok: false, error: "This task isn't yours." };
   if (!(size > 0) || size > MAX_FILE) return { ok: false, error: "Files must be under 50 MB for now — add bigger videos as a link." };
   const safe = str(fileName, 120).replace(/[^\w.\-]+/g, "_") || "file";
   const path = `tasks/${task.id}/${Date.now()}-${safe}`;
@@ -510,7 +518,7 @@ export async function startTaskUpload(id, fileName, size) {
 export async function addTaskFile(id, { path, url, name, size, role = "deliverable" }) {
   const me = await requireMember();
   const task = await loadTask(id);
-  if (!task || (task.assignee_id !== me.id && !canAssignTasks(me) && !(task.kind === "shoot" && task.assigned_by === me.id))) return { ok: false, error: "This task isn't yours." };
+  if (!(await canAddFiles(me, task))) return { ok: false, error: "This task isn't yours." };
   const row = { task_id: id, revision: task.revision, role: role === "reference" ? "reference" : "deliverable", uploaded_by: me.id };
   if (path) {
     if (!String(path).startsWith(`tasks/${id}/`)) return { ok: false, error: "Upload not recognised." };

@@ -201,7 +201,11 @@ function Card({ title, sub, children, className = "" }) {
  *   people  who it can be given to (for heads)
  */
 export default function TaskView({ task, head, mine, leadCheck = false, ask = { targets: [], list: [], mine: null }, admin = false, people = [] }) {
-  const refs = task.files.filter((f) => f.role === "reference");
+  // Files sent with the latest "send back" show with what to change; the rest are the brief's
+  const backAt = task.events.find((e) => ["send_back", "client_changes", "reassign"].includes(e.type))?.created_at || "";
+  const isFeedbackFile = (f) => f.role === "reference" && task.revision > 0 && f.revision === task.revision && backAt && Date.parse(f.created_at) >= Date.parse(backAt);
+  const feedbackFiles = task.files.filter(isFeedbackFile);
+  const refs = task.files.filter((f) => f.role === "reference" && !isFeedbackFile(f));
   const showFeedback = task.feedback && ["revision", "assigned", "in_progress"].includes(task.status);
   const st = TASK_STATUSES[task.status] || { label: task.status, color: "#94a3b8" };
   const kc = KIND_COLOR[task.kind] || "#64748b";
@@ -253,6 +257,21 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
                 <Icon name="refresh" size={15} /> What to change
               </p>
               <p className="mt-2 whitespace-pre-wrap break-words text-[14.5px] leading-relaxed"><Linkify text={task.feedback} /></p>
+              {feedbackFiles.length > 0 && (
+                <ul className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {feedbackFiles.map((f) => (
+                    <li key={f.id} className="overflow-hidden rounded-xl border border-line bg-panel">
+                      <a href={f.href} target="_blank" rel="noreferrer" className="block">
+                        <FileThumb f={f} className="aspect-[4/3] w-full bg-panel-2" />
+                      </a>
+                      <a href={f.download || f.href} target={f.download ? undefined : "_blank"} rel="noreferrer" className="flex items-center gap-1.5 px-2.5 py-2 text-[12px] text-muted hover:text-ink">
+                        <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                        <Icon name={f.download ? "download" : "external"} size={13} />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           )}
 

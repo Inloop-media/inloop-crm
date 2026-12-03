@@ -428,11 +428,55 @@ export function TaskFiles({ task, canUpload, canDownload = true }) {
 
 /* ------------------------------ Head ------------------------------ */
 
+/**
+ * Images / files and links to send along with "what to change". The links go into the message; the files are
+ * uploaded to the task once it's sent back, and show in the task's "What to change" box.
+ */
+function useFeedbackExtras(taskId) {
+  const [files, setFiles] = useState([]);
+  const [links, setLinks] = useState("");
+  const [uploading, setUploading] = useState("");
+  const list = links
+    .split(/\s+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return {
+    has: files.length > 0 || list.length > 0,
+    uploading,
+    /** The message with the links under it (and something to say when there are only files). */
+    message: (note) => [note.trim() || (files.length && !list.length ? "See the attached files." : ""), list.length ? `Links:\n${list.join("\n")}` : ""].filter(Boolean).join("\n\n"),
+    /** Upload the files to the task — after it's been sent back, so they're on the new version. */
+    upload: async () => {
+      if (!files.length) return { ok: true };
+      const r = await uploadTaskFiles(taskId, files, setUploading);
+      return r.ok ? r : { ok: false, error: String(r.error || "").replace("Task given, but", "Sent back, but") };
+    },
+    reset: () => {
+      setFiles([]);
+      setLinks("");
+    },
+    fields: (
+      <div className="flex flex-col gap-2">
+        <TaskFilesField files={files} setFiles={setFiles} title="Attach images / files (optional)" what="screenshots, references" canDrop={false} />
+        <textarea className="field resize-y" rows={2} value={links} onChange={(e) => setLinks(e.target.value)} placeholder="Links (optional) — one per line" />
+      </div>
+    ),
+  };
+}
+
+/** Send back: the action, then the files. */
+const sendBack = (x, act) => async () => {
+  const r = await act();
+  if (r && !r.ok) return r;
+  return x.upload();
+};
+
 /** The team lead's check (Ananya): approve → the manager's "To check"; or send it back with what to change. */
 export function LeadReviewPanel({ task }) {
   const { pending, error, run } = useRun();
   const [note, setNote] = useState("");
   const [back, setBack] = useState(false);
+  const x = useFeedbackExtras(task.id);
   return (
     <div className="flex flex-col gap-2.5">
       <p className="rounded-xl bg-amber-500/10 px-3 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">Your check first — once you approve, it goes to the manager.</p>
@@ -442,8 +486,13 @@ export function LeadReviewPanel({ task }) {
       {back ? (
         <>
           <textarea className="field resize-y" rows={3} autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should they change?" />
-          <button onClick={() => run(() => leadReview(task.id, "send_back", note))} disabled={pending || !note.trim()} className="btn-ghost justify-center">
-            <Icon name="refresh" size={14} /> Send back for changes
+          {x.fields}
+          <button
+            onClick={() => run(sendBack(x, () => leadReview(task.id, "send_back", x.message(note))), () => (setNote(""), x.reset()))}
+            disabled={pending || (!note.trim() && !x.has)}
+            className="btn-ghost justify-center"
+          >
+            <Icon name="refresh" size={14} /> {x.uploading || "Send back for changes"}
           </button>
         </>
       ) : (
@@ -462,6 +511,7 @@ export function ReviewPanel({ task, people }) {
   const [note, setNote] = useState("");
   const [assignee, setAssignee] = useState(task.assignee_id || "");
   const [due, setDue] = useState("");
+  const x = useFeedbackExtras(task.id);
   const s = task.status;
 
   if (s === "completed")
@@ -475,8 +525,13 @@ export function ReviewPanel({ task, people }) {
           Approve (no client needed)
         </button>
         <textarea className="field resize-y" rows={3} placeholder="Or send it back — what should change?" value={note} onChange={(e) => setNote(e.target.value)} />
-        <button onClick={() => run(() => reviewTask(task.id, "send_back", { feedback: note }), () => setNote(""))} disabled={pending || !note.trim()} className="btn-ghost self-start">
-          <Icon name="refresh" size={14} /> Send back for revision
+        {x.fields}
+        <button
+          onClick={() => run(sendBack(x, () => reviewTask(task.id, "send_back", { feedback: x.message(note) })), () => (setNote(""), x.reset()))}
+          disabled={pending || (!note.trim() && !x.has)}
+          className="btn-ghost self-start"
+        >
+          <Icon name="refresh" size={14} /> {x.uploading || "Send back for revision"}
         </button>
         {error && <p className="text-xs text-rose-400">{error}</p>}
       </div>
@@ -501,8 +556,13 @@ export function ReviewPanel({ task, people }) {
           <Icon name="check" size={14} /> Client approved
         </button>
         <textarea className="field resize-y" rows={3} placeholder="Client wants changes — what did they say?" value={note} onChange={(e) => setNote(e.target.value)} />
-        <button onClick={() => run(() => reviewTask(task.id, "client_changes", { feedback: note }), () => setNote(""))} disabled={pending || !note.trim()} className="btn-ghost self-start">
-          <Icon name="refresh" size={14} /> Send back for revision
+        {x.fields}
+        <button
+          onClick={() => run(sendBack(x, () => reviewTask(task.id, "client_changes", { feedback: x.message(note) })), () => (setNote(""), x.reset()))}
+          disabled={pending || (!note.trim() && !x.has)}
+          className="btn-ghost self-start"
+        >
+          <Icon name="refresh" size={14} /> {x.uploading || "Send back for revision"}
         </button>
         {error && <p className="text-xs text-rose-400">{error}</p>}
       </div>
@@ -520,8 +580,17 @@ export function ReviewPanel({ task, people }) {
           <input className="field" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} title="New due date (optional)" />
         </div>
         <textarea className="field resize-y" rows={2} placeholder="Add a note for them (optional — the client's feedback goes along)" value={note} onChange={(e) => setNote(e.target.value)} />
+        {x.fields}
         <button
-          onClick={() => run(() => reviewTask(task.id, "reassign", { feedback: note ? `${task.feedback}\n\n${note}` : task.feedback, assignee_id: assignee, due_at: due }))}
+          onClick={() =>
+            run(
+              sendBack(x, () => {
+                const add = x.message(note);
+                return reviewTask(task.id, "reassign", { feedback: add ? `${task.feedback}\n\n${add}` : task.feedback, assignee_id: assignee, due_at: due });
+              }),
+              () => (setNote(""), x.reset()),
+            )
+          }
           disabled={pending || !assignee}
           className="btn-primary self-start"
         >
