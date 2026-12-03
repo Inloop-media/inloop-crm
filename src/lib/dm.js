@@ -183,6 +183,44 @@ export async function send(me, otherId, { body, attachments, lead }) {
 }
 
 /**
+ * Edit a text message I sent (like WhatsApp): the new text replaces the old, and it shows "edited".
+ * The edit time lives in meta.edited_at, so no migration is needed.
+ */
+export async function editMessage(me, messageId, body) {
+  const text = clean(body, MAX_TEXT);
+  const { data: m } = await db().from("direct_messages").select("id, from_id, to_id, kind, body, attachments, meta").eq("id", messageId).maybeSingle();
+  if (!m || m.from_id !== me.id) return { ok: false, error: "You can only edit messages you sent." };
+  if (m.kind !== "text") return { ok: false, error: "Lead cards can't be edited." };
+  if (!text && !(m.attachments || []).length) return { ok: false, error: "Write something — or keep the old message." };
+  if (text === (m.body || "")) return { ok: true };
+  const { error } = await db()
+    .from("direct_messages")
+    .update({ body: text, meta: { ...(m.meta || {}), edited_at: new Date().toISOString() } })
+    .eq("id", m.id)
+    .eq("from_id", me.id);
+  if (error) return { ok: false, error: error.message };
+  await ping([m.to_id, me.id], "msg", { from: me.id });
+  return { ok: true };
+}
+
+/** Search my conversations' text (newest first): [{ id, other, from_id, body, created_at }]. */
+export async function searchMessages(meId, q) {
+  const term = clean(q, 100);
+  if (term.length < 2) return [];
+  const like = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const { data, error } = await db()
+    .from("direct_messages")
+    .select("id, from_id, to_id, body, created_at")
+    .or(`from_id.eq.${meId},to_id.eq.${meId}`)
+    .eq("kind", "text")
+    .ilike("body", like)
+    .order("created_at", { ascending: false })
+    .limit(60);
+  if (error) return [];
+  return (data || []).map((m) => ({ id: m.id, other: m.from_id === meId ? m.to_id : m.from_id, from_id: m.from_id, body: m.body, created_at: m.created_at }));
+}
+
+/**
  * Publishes a lead card as a real lead in the CRM. The sales head may correct the fields first (`edits`)
  * and pick who gets it (`assignee`: a member id, "" for nobody; left out → the person who shared it, if
  * they're in sales). Callers check that `me` may give leads to that person.

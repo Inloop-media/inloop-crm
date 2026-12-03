@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireMember } from "@/lib/auth";
 import { canCreateLead, salesTeam } from "@/lib/permissions";
-import { addSharedLead, canMessage, loadConversation, markRead, send, uploadUrl } from "@/lib/dm";
+import { addSharedLead, canMessage, dmContacts, editMessage, loadConversation, markRead, searchMessages, send, uploadUrl } from "@/lib/dm";
 
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
 
@@ -25,6 +25,23 @@ export async function sendDm(otherId, body, attachments, lead = null) {
   const r = await send(me, otherId, { body, attachments, lead });
   if (r.ok) revalidatePath("/", "layout");
   return r;
+}
+
+/** Edit a message I sent. */
+export async function editDm(messageId, body) {
+  const me = await requireMember();
+  if (!isUuid(messageId)) return { ok: false, error: "Invalid request." };
+  const r = await editMessage(me, messageId, body);
+  if (r.ok) revalidatePath("/", "layout");
+  return r;
+}
+
+/** Search the text of my direct messages, only with people I can still message. */
+export async function searchDm(q) {
+  const me = await requireMember();
+  const [hits, contacts] = await Promise.all([searchMessages(me.id, q), dmContacts(me)]);
+  const ok = new Set(contacts.map((c) => c.id));
+  return { ok: true, hits: hits.filter((h) => ok.has(h.other)) };
 }
 
 export async function dmUploadUrl(otherId, name, size) {

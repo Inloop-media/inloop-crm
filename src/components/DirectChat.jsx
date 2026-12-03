@@ -4,12 +4,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
+import ImageViewer from "@/components/ImageViewer";
 import { Avatar } from "@/components/ui";
 import { Attachments, Linkified } from "@/components/BrandChat";
 import LeadFields from "@/components/LeadFields";
 import { leadName, leadProblem, normalizeLead } from "@/lib/leadShare";
 import { createClient } from "@/lib/supabase/browser";
-import { addLeadFromDm, dmUploadUrl, loadDm, markDmRead, sendDm } from "@/app/(crm)/dm/actions";
+import { addLeadFromDm, dmUploadUrl, editDm, loadDm, markDmRead, sendDm } from "@/app/(crm)/dm/actions";
 
 // A one-to-one chat with a teammate (your head, your team, other heads). Text, files, and "lead cards":
 // a sales executive shares a lead in the CRM's lead format, the sales head checks it and publishes it to Leads.
@@ -147,7 +148,7 @@ function LeadModal({ title, sub, initial, onClose, onSubmit, submitLabel, busyLa
   );
 }
 
-export default function DirectChat({ meId, other, initial, canAddLeads, canShareLead, assignees = [], live = true }) {
+export default function DirectChat({ meId, other, initial, canAddLeads, canShareLead, assignees = [], live = true, focusId = "" }) {
   const router = useRouter();
   const [messages, setMessages] = useState(initial || []);
   const [pending, setPending] = useState([]);
@@ -156,8 +157,17 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [lightbox, setLightbox] = useState(null);
+  const closeViewer = useCallback(() => setLightbox(null), []);
   const [sharing, setSharing] = useState(false);
   const [publishing, setPublishing] = useState(null);
+  // Editing a message I sent (like WhatsApp): tap it → Edit → the text goes in the box → send saves it
+  const [menuId, setMenuId] = useState("");
+  const [editing, setEditing] = useState(null);
+  // Search inside this chat: matching messages get a ring, ↑ ↓ go through them (newest first)
+  const [findOpen, setFindOpen] = useState(false);
+  const [find, setFind] = useState("");
+  const [hit, setHit] = useState(0);
+  const [flash, setFlash] = useState(focusId);
   const scroller = useRef(null);
   const input = useRef(null);
   const fileInput = useRef(null);
@@ -174,6 +184,49 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
   }, [total]);
+
+  const jumpTo = (id) => document.getElementById(`msg-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  // Opened from a search result: go to that message and light it up for a moment
+  useEffect(() => {
+    if (!focusId) return;
+    const t1 = setTimeout(() => jumpTo(focusId), 350);
+    const t2 = setTimeout(() => setFlash(""), 3000);
+    return () => (clearTimeout(t1), clearTimeout(t2));
+  }, [focusId]);
+
+  const startEdit = (m) => {
+    setMenuId("");
+    setEditing(m);
+    setText(m.body || "");
+    setFiles([]);
+    setError("");
+    setTimeout(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      el.style.height = "auto";
+      el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+      el.setSelectionRange(el.value.length, el.value.length);
+    }, 0);
+  };
+  const cancelEdit = () => {
+    setEditing(null);
+    setText("");
+  };
+  const saveEdit = async () => {
+    const body = text.trim();
+    if (busy || !editing) return;
+    if (!body && !(editing.attachments || []).length) return setError("Write something — or press × to keep the old message.");
+    setBusy("Saving…");
+    setError("");
+    const r = await editDm(editing.id, body).catch(() => null);
+    setBusy("");
+    if (!r?.ok) return setError(r?.error || "Couldn't save. Try again.");
+    setEditing(null);
+    setText("");
+    if (input.current) input.current.style.height = "auto";
+    await refresh();
+  };
 
   // Live updates on my channel
   useEffect(() => {
@@ -209,6 +262,7 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
   };
 
   const submit = async () => {
+    if (editing) return saveEdit();
     const body = text.trim();
     if ((!body && !files.length) || busy) return;
     const tempId = `tmp-${Date.now()}`;
@@ -255,6 +309,15 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
   const arrived = (p) => messages.some((m) => m.from_id === meId && m.body === p.body && (m.attachments || []).length === p.attachments.length && new Date(m.created_at) >= new Date(new Date(p.created_at).getTime() - 60000));
   const all = [...messages, ...pending.filter((p) => !arrived(p))];
   const first = other.name.split(" ")[0];
+  const term = find.trim().toLowerCase();
+  const matches = term ? messages.filter((m) => (m.body || "").toLowerCase().includes(term)).map((m) => m.id).reverse() : [];
+  const current = matches[Math.min(hit, matches.length - 1)] || "";
+  const go = (i) => {
+    if (!matches.length) return;
+    const n = (i + matches.length) % matches.length;
+    setHit(n);
+    jumpTo(matches[n]);
+  };
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
@@ -267,12 +330,56 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
           <div className="truncate text-[15px] font-medium">{other.name}</div>
           <div className="truncate text-xs text-muted">{other.label}</div>
         </div>
+        <button
+          type="button"
+          onClick={() => (setFindOpen((o) => !o), setFind(""), setHit(0))}
+          className={`grid h-9 w-9 shrink-0 place-items-center rounded-full transition hover:bg-panel-2 ${findOpen ? "bg-panel-2 text-ink" : "text-muted"}`}
+          aria-label="Search this chat"
+          title="Search this chat"
+        >
+          <Icon name="search" size={16} />
+        </button>
         {canShareLead && (
           <button type="button" onClick={() => setSharing(true)} className="btn-ghost btn-sm shrink-0">
             <Icon name="leads" size={13} /> Share a lead
           </button>
         )}
       </header>
+
+      {findOpen && (
+        <div className="flex items-center gap-2 border-b border-line px-3 py-2">
+          <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl bg-panel-2 px-3 py-1.5 text-muted focus-within:ring-2 focus-within:ring-brand/30">
+            <Icon name="search" size={13} />
+            <input
+              autoFocus
+              value={find}
+              onChange={(e) => {
+                setFind(e.target.value);
+                setHit(0);
+                const t = e.target.value.trim().toLowerCase();
+                const first = t && [...messages].reverse().find((m) => (m.body || "").toLowerCase().includes(t));
+                if (first) setTimeout(() => jumpTo(first.id), 0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.preventDefault(), go(hit + (e.shiftKey ? -1 : 1)));
+                if (e.key === "Escape") setFindOpen(false);
+              }}
+              placeholder={`Search messages with ${first}`}
+              className="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-faint"
+            />
+          </label>
+          <span className="shrink-0 text-[11.5px] text-muted">{term ? (matches.length ? `${Math.min(hit, matches.length - 1) + 1} of ${matches.length}` : "No results") : ""}</span>
+          <button type="button" onClick={() => go(hit - 1)} disabled={matches.length < 2} className="grid h-8 w-8 place-items-center rounded-full text-muted hover:bg-panel-2 disabled:opacity-30" aria-label="Newer match">
+            <Icon name="chevron" size={14} />
+          </button>
+          <button type="button" onClick={() => go(hit + 1)} disabled={matches.length < 2} className="grid h-8 w-8 place-items-center rounded-full text-muted hover:bg-panel-2 disabled:opacity-30" aria-label="Older match">
+            <Icon name="chevron" size={14} className="rotate-180" />
+          </button>
+          <button type="button" onClick={() => setFindOpen(false)} className="grid h-8 w-8 place-items-center rounded-full text-muted hover:bg-panel-2" aria-label="Close search">
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+      )}
 
       <div ref={scroller} className="chat-wall min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">
         {all.length === 0 && (
@@ -297,7 +404,7 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
                     <span className="rounded-lg bg-panel/95 px-3 py-1 text-[11px] font-medium text-muted shadow-sm">{dayLabel(m.created_at)}</span>
                   </div>
                 )}
-                <div className={`flex ${own ? "justify-end" : "justify-start"} ${sameRun ? "mt-0.5" : "mt-2"}`}>
+                <div id={`msg-${m.id}`} className={`flex ${own ? "justify-end" : "justify-start"} ${sameRun ? "mt-0.5" : "mt-2"}`}>
                   {m.kind === "lead" ? (
                     <div className={`flex flex-col gap-1 ${own ? "items-end" : "items-start"}`}>
                       <LeadCard m={m} mine={own} other={other} canAddLeads={canAddLeads} onPublish={() => setPublishing(m)} />
@@ -307,24 +414,35 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
                       </span>
                     </div>
                   ) : (
+                    <div className={`flex max-w-[85%] flex-col sm:max-w-[70%] ${own ? "items-end" : "items-start"}`}>
                     <div
-                      className={`relative max-w-[85%] rounded-2xl px-2.5 pb-1.5 pt-1.5 text-[14.5px] leading-snug shadow-[0_1px_0.5px_rgb(0_0_0/0.13)] sm:max-w-[70%] ${
+                      onClick={own && !m.sending ? (e) => !e.target.closest("a, button") && setMenuId((cur) => (cur === m.id ? "" : m.id)) : undefined}
+                      className={`relative rounded-2xl px-2.5 pb-1.5 pt-1.5 text-[14.5px] leading-snug shadow-[0_1px_0.5px_rgb(0_0_0/0.13)] transition ${
                         own ? `chat-own ${sameRun ? "" : "rounded-tr-[4px]"}` : `bg-panel ${sameRun ? "" : "rounded-tl-[4px]"}`
-                      } ${hasFiles ? "min-w-[220px]" : ""}`}
+                      } ${hasFiles ? "min-w-[220px]" : ""} ${own && !m.sending ? "cursor-pointer" : ""} ${
+                        m.id === flash || (term && m.id === current) ? "ring-2 ring-amber-400" : term && matches.includes(m.id) ? "ring-1 ring-amber-400/50" : editing?.id === m.id ? "ring-2 ring-brand/50" : ""
+                      }`}
                     >
                       {hasFiles && <Attachments files={m.attachments} onOpen={setLightbox} />}
                       {m.body ? (
                         <div className={`whitespace-pre-wrap break-words px-1 ${hasFiles ? "pt-1.5" : ""}`}>
                           <Linkified text={m.body} />
-                          <span className="inline-block w-[62px]" />
+                          <span className={`inline-block ${m.meta?.edited_at ? "w-[104px]" : "w-[62px]"}`} />
                         </div>
                       ) : (
                         <div className="h-4" />
                       )}
                       <span className="absolute bottom-1 right-2 flex items-center gap-1 text-[10.5px] opacity-60">
+                        {m.meta?.edited_at && <span className="italic">edited</span>}
                         {timeFmt.format(new Date(m.created_at))}
                         {own && <Ticks m={m} />}
                       </span>
+                    </div>
+                    {menuId === m.id && (
+                      <button type="button" onClick={() => startEdit(m)} className="mt-1 flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-[12px] font-medium text-ink shadow-sm hover:border-brand/40">
+                        <Icon name="edit" size={12} /> Edit
+                      </button>
+                    )}
                     </div>
                   )}
                 </div>
@@ -354,9 +472,22 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
         </div>
       )}
 
+      {editing && (
+        <div className="flex items-center gap-3 border-t border-line bg-panel-2 px-4 py-2">
+          <Icon name="edit" size={14} className="shrink-0 text-brand" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[11.5px] font-semibold text-brand">Editing message</div>
+            <div className="truncate text-[12.5px] text-muted">{editing.body || "📎 File"}</div>
+          </div>
+          <button type="button" onClick={cancelEdit} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted hover:bg-panel hover:text-ink" aria-label="Cancel editing">
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+      )}
+
       <div className="flex items-end gap-2 border-t border-line px-3 py-2.5">
         <input ref={fileInput} type="file" multiple className="hidden" accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.zip" onChange={(e) => (addFiles(e.target.files), (e.target.value = ""))} />
-        <button type="button" onClick={() => fileInput.current?.click()} className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted transition hover:bg-panel-2 hover:text-ink" aria-label="Attach a file">
+        <button type="button" onClick={() => fileInput.current?.click()} disabled={Boolean(editing)} className="grid h-11 w-11 disabled:opacity-30 shrink-0 place-items-center rounded-full text-muted transition hover:bg-panel-2 hover:text-ink" aria-label="Attach a file">
           <Icon name="plus" size={20} />
         </button>
         <textarea
@@ -371,6 +502,7 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
             e.target.style.height = `${Math.min(e.target.scrollHeight, 144)}px`;
           }}
           onPaste={(e) => {
+            if (editing) return;
             const pasted = [...(e.clipboardData?.files || [])];
             if (pasted.length) {
               e.preventDefault();
@@ -378,13 +510,14 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
             }
           }}
           onKeyDown={(e) => {
+            if (e.key === "Escape" && editing) cancelEdit();
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               submit();
             }
           }}
         />
-        <button type="button" onClick={submit} disabled={Boolean(busy) || (!text.trim() && !files.length)} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-brand text-on-brand shadow-sm transition hover:bg-brand-strong disabled:opacity-40" aria-label="Send">
+        <button type="button" onClick={submit} disabled={Boolean(busy) || (!editing && !text.trim() && !files.length)} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-brand text-on-brand shadow-sm transition hover:bg-brand-strong disabled:opacity-40" aria-label="Send">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
             <path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z" />
           </svg>
@@ -415,12 +548,7 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
           busyLabel="Publishing…"
         />
       )}
-      {lightbox && (
-        <div className="fixed inset-0 z-[80] grid place-items-center bg-black/90 p-4" onClick={() => setLightbox(null)}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- signed storage URL */}
-          <img src={lightbox.href || lightbox.preview} alt={lightbox.name} className="max-h-full max-w-full rounded-lg object-contain" />
-        </div>
-      )}
+      <ImageViewer file={lightbox} onClose={closeViewer} />
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Icon from "@/components/Icon";
+import ImageViewer from "@/components/ImageViewer";
 import { Avatar } from "@/components/ui";
 import { createClient } from "@/lib/supabase/browser";
 
@@ -107,6 +108,7 @@ export default function BrandChat({ brandId, brandName, side, meId, meName, init
   const [error, setError] = useState("");
   const [typing, setTyping] = useState("");
   const [lightbox, setLightbox] = useState(null);
+  const closeViewer = useCallback(() => setLightbox(null), []);
   const [atBottom, setAtBottom] = useState(true);
   const [dragging, setDragging] = useState(false);
   const scroller = useRef(null);
@@ -512,25 +514,7 @@ export default function BrandChat({ brandId, brandName, side, meId, meName, init
         <div className={`px-4 pb-2 text-[11px] ${error ? "text-rose-400" : "text-muted"}`}>{error || busy}</div>
       )}
 
-      {lightbox && (
-        <div className="fixed inset-0 z-[80] flex flex-col bg-black/90" onClick={() => setLightbox(null)}>
-          <div className="flex items-center gap-3 p-4 text-white">
-            <span className="min-w-0 flex-1 truncate text-sm">{lightbox.name}</span>
-            {lightbox.href && (
-              <a href={lightbox.href} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="rounded-full px-3 py-1.5 text-sm hover:bg-white/10">
-                Open original
-              </a>
-            )}
-            <button type="button" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10" aria-label="Close">
-              <Icon name="x" size={18} />
-            </button>
-          </div>
-          <div className="grid min-h-0 flex-1 place-items-center p-4">
-            {/* eslint-disable-next-line @next/next/no-img-element -- signed storage URL */}
-            <img src={lightbox.href || lightbox.preview} alt={lightbox.name} className="max-h-full max-w-full rounded-lg object-contain" onClick={(e) => e.stopPropagation()} />
-          </div>
-        </div>
-      )}
+      <ImageViewer file={lightbox} onClose={closeViewer} />
     </div>
   );
 }
