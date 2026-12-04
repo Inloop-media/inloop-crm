@@ -371,7 +371,7 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
                     <p className="text-[13.5px]">
                       <span className="font-medium">{e.actor?.name || e.data?.by || "CRM"}</span> <span className="text-ink/75">{(EVENT[e.type] || (() => e.type))(e.data || {})}</span>
                     </p>
-                    {(e.data?.feedback || e.data?.reason || (["note", "ask", "ask_reply"].includes(e.type) && e.data?.text)) && <p className="mt-1.5 line-clamp-4 whitespace-pre-wrap rounded-xl bg-panel-2 px-3 py-2 text-[13px] text-ink/80"><Linkify text={e.data.feedback || e.data.reason || e.data.text} /></p>}
+                    {(e.data?.feedback || e.data?.reason || (["note", "ask", "ask_reply"].includes(e.type) && e.data?.text)) && <p className="mt-1.5 max-h-64 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words rounded-xl bg-panel-2 px-3 py-2 text-[13px] text-ink/80"><Linkify text={e.data.feedback || e.data.reason || e.data.text} /></p>}
                     <p className="mt-0.5 text-[11.5px] text-faint" title={fmtDateTime(e.created_at)}>
                       {ago(e.created_at)}
                     </p>

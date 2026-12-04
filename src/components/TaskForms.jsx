@@ -436,15 +436,19 @@ function useFeedbackExtras(taskId) {
   const [files, setFiles] = useState([]);
   const [links, setLinks] = useState("");
   const [uploading, setUploading] = useState("");
-  const list = links
-    .split(/\s+/)
+  // One link per line. Words typed here that aren't links are kept as text (not split one word per line).
+  const lines = links
+    .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
+  const isLink = (l) => /^(https?:\/\/|www\.)\S+$/i.test(l) || /^[\w-]+(\.[\w-]+)+\/\S*$/.test(l);
+  const list = lines.filter(isLink);
+  const extra = lines.filter((l) => !isLink(l)).join("\n");
   return {
-    has: files.length > 0 || list.length > 0,
+    has: files.length > 0 || lines.length > 0,
     uploading,
     /** The message with the links under it (and something to say when there are only files). */
-    message: (note) => [note.trim() || (files.length && !list.length ? "See the attached files." : ""), list.length ? `Links:\n${list.join("\n")}` : ""].filter(Boolean).join("\n\n"),
+    message: (note) => [[note.trim(), extra].filter(Boolean).join("\n\n") || (files.length && !list.length ? "See the attached files." : ""), list.length ? `Links:\n${list.join("\n")}` : ""].filter(Boolean).join("\n\n"),
     /** Upload the files to the task — after it's been sent back, so they're on the new version. */
     upload: async () => {
       if (!files.length) return { ok: true };

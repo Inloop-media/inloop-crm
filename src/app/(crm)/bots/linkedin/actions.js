@@ -38,6 +38,7 @@ export async function saveBotConfig(bot, input) {
     auto: Boolean(input?.auto),
     runsPerDay: RUNS_PER_DAY.includes(Number(input?.runsPerDay)) ? Number(input.runsPerDay) : 1,
     cap: Math.min(Math.max(Number(input?.cap) || b.defaults.cap, 0.05), 5),
+    ...(b.defaults.country ? { country: /^[A-Z]{2}$/.test(String(input?.country || "")) ? input.country : b.defaults.country } : {}),
   };
   const { error } = await db().from("bot_config").upsert({ bot, settings, updated_at: new Date().toISOString() });
   if (error) return fail(/bot_config/.test(error.message) ? MIGRATION : error);
@@ -72,6 +73,7 @@ export async function makeLeadFromProspect(id) {
   const { data: p } = await db().from("prospects").select("*").eq("id", id).maybeSingle();
   if (!p) return fail("Not found.");
   if (p.lead_id) return { ok: true, leadId: p.lead_id };
+  if (p.bot === "meta") return metaLead(me, p);
   const reddit = p.bot === "reddit";
   const [first, ...rest] = String(p.name || (reddit ? "Reddit lead" : "LinkedIn lead")).split(" ");
   const posted = p.posted_at ? new Date(p.posted_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }) : "";
@@ -99,6 +101,29 @@ export async function makeLeadFromProspect(id) {
   revalidatePath("/leads");
   pingLive("leads");
   done(p.bot);
+  return { ok: true, leadId: lead.id };
+}
+
+/** An advertiser found in the Meta Ad Library → a lead for that business. */
+async function metaLead(me, p) {
+  const site = String(p.post_text).match(/Website: (\S+)/)?.[1] || "";
+  const row = {
+    first_name: String(p.name).slice(0, 100),
+    last_name: "",
+    brand: String(p.name).slice(0, 200),
+    details: [`Running Facebook / Instagram ads (${p.headline}).`, "", p.post_text, "", `Their ads: ${p.post_url}`, p.profile_url && `Facebook page: ${p.profile_url}`, site && `Website: ${site}`]
+      .filter((x) => x !== false && x !== null && x !== undefined)
+      .join("\n")
+      .slice(0, 8000),
+    source: "meta_ads",
+  };
+  const { data: lead, error } = await db().from("leads").insert(row).select("id").single();
+  if (error) return fail(error);
+  await addEvents(lead.id, me.id, [{ type: "created", data: { source: "meta_ads" } }]);
+  await db().from("prospects").update({ status: "lead", lead_id: lead.id, acted_by: me.id, acted_at: new Date().toISOString() }).eq("id", p.id);
+  revalidatePath("/leads");
+  pingLive("leads");
+  done("meta");
   return { ok: true, leadId: lead.id };
 }
 

@@ -119,7 +119,7 @@ export function ProspectCard({ p, canLead, canOpenLeads = true }) {
           </>
         )}
         <a href={p.post_url} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 text-[12px] text-muted hover:text-ink">
-          Open post <Icon name="external" size={11} />
+          {p.bot === "meta" ? "See their ads" : "Open post"} <Icon name="external" size={11} />
         </a>
       </div>
       {error && <p className="mt-2 text-[12px] text-rose-400">{error}</p>}
@@ -152,11 +152,11 @@ export function LinkedinSettings({ cfg, since, perRun, bot = "linkedin", price =
       </label>
       <div className="grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 text-[12px] text-muted">
-          Posts per keyword
+          {bot === "meta" ? "Ads per keyword" : "Posts per keyword"}
           <input type="number" min={1} max={100} className="field" value={f.maxPosts} onChange={set("maxPosts")} />
         </label>
         <label className="flex flex-col gap-1 text-[12px] text-muted">
-          How old
+          {bot === "meta" ? "Ads started in" : "How old"}
           <select className="field" value={f.since} onChange={set("since")}>
             {since.map(([v, l]) => (
               <option key={v} value={v}>
@@ -185,7 +185,7 @@ export function LinkedinSettings({ cfg, since, perRun, bot = "linkedin", price =
         )}
       </div>
       <p className="text-[11.5px] text-faint">
-        Up to ~${perRun} a search (${price} a post). Apify&apos;s free plan gives $5 a month
+        Up to ~${perRun} a search (${price} a{bot === "meta" ? "n ad + $0.0075 a keyword" : " post"}). Apify&apos;s free plan gives $5 a month
         {f.auto ? ` — at this schedule that's ~$${(perRun * (Number(f.runsPerDay) || 1) * 30).toFixed(2)} a month for this bot` : ""}. New posts show up as soon as a search ends.
       </p>
       <div className="flex items-center gap-3">

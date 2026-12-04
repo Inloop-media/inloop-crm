@@ -173,6 +173,83 @@ export const BOTS = {
         })),
     countable: (items) => items.filter((i) => (i.dataType || "post") === "post").length,
   },
+  // Businesses that are running Facebook / Instagram ads right now (Meta Ad Library): they're paying for
+  // marketing, so they need creatives. One card per advertiser, not per ad. One Apify run per keyword.
+  meta: {
+    label: "Meta ads",
+    path: "/bots/meta-ads",
+    actor: "igolaizola~facebook-ad-library-scraper",
+    price: 0.00075, // USD an ad, free plan
+    startFee: 0.0075, // USD a run (one run per keyword)
+    perKeyword: true,
+    emoji: "📣",
+    defaults: {
+      keywords: ["new launch apartments", "luxury villas", "skincare", "organic food", "cafe", "clothing brand"],
+      maxPosts: 40,
+      since: "week",
+      auto: false,
+      runsPerDay: 1,
+      cap: 0.3,
+      country: "IN",
+    },
+    input: (cfg, [keyword]) => {
+      const days = { "24h": 1, week: 7, month: 30 }[cfg.since] || 7;
+      return {
+        query: keyword,
+        country: cfg.country || "IN",
+        category: "all",
+        mediaType: "all",
+        sortBy: "mostRecent",
+        activeStatus: "active",
+        maxItems: cfg.maxPosts,
+        minDate: new Date(Date.now() - days * 864e5).toISOString().slice(0, 10),
+        fetchDetails: false,
+      };
+    },
+    pick: (items, runId, queries = []) => {
+      const pages = new Map();
+      for (const i of items) {
+        const id = String(i.page_id || i.snapshot?.page_id || "");
+        if (!id) continue;
+        const p = pages.get(id) || { i, ads: 0, start: Infinity, platforms: new Set() };
+        p.ads++;
+        if (i.start_date && i.start_date < p.start) p.start = i.start_date;
+        for (const x of i.publisher_platform || []) p.platforms.add(x);
+        pages.set(id, p);
+      }
+      return [...pages.entries()]
+        .map(([id, { i, ads, start, platforms }]) => {
+          const sn = i.snapshot || {};
+          const name = String(i.page_name || sn.page_name || "").trim();
+          const body = String(sn.body?.text || sn.cards?.[0]?.body || "").trim();
+          const site = String(sn.link_url || sn.cards?.[0]?.link_url || "").trim();
+          return { id, name, body, site, ads, start, platforms, sn };
+        })
+        // not other agencies advertising their own marketing services
+        .filter((p) => p.name && !/\b(marketing agency|digital marketing|social media (?:marketing|management)|\bseo\b|web(?:site)? (?:design|development)|ads agency|lead generation|performance marketing|creative agency|branding agency)\b/i.test(`${p.name} ${p.body}`))
+        .map((p) => {
+          const where = [...p.platforms].map((x) => x[0] + x.slice(1).toLowerCase()).join(" + ");
+          const domain = p.site.replace(/^https?:\/\/(www\.)?/, "").split(/[/?#]/)[0];
+          return {
+            bot: "meta",
+            external_id: p.id.slice(0, 200),
+            name: p.name.slice(0, 200),
+            headline: [`${p.ads} ${p.ads === 1 ? "ad" : "ads"} running${where ? ` on ${where}` : ""}`, domain].filter(Boolean).join(" · ").slice(0, 400),
+            profile_url: String(p.sn.page_profile_uri || "").slice(0, 500),
+            post_url: `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&view_all_page_id=${p.id}`,
+            post_text: [queries[0] && `Found searching “${queries[0]}”.`, p.body, p.sn.title && `Headline: ${p.sn.title}`, p.site && `Website: ${p.site}`]
+              .filter(Boolean)
+              .join("\n\n")
+              .slice(0, 5000),
+            posted_at: Number.isFinite(p.start) ? new Date(p.start * 1000).toISOString() : null,
+            likes: p.ads,
+            comments: 0,
+            run_id: runId,
+          };
+        });
+    },
+    countable: (items) => items.length,
+  },
 };
 const botOf = (bot) => BOTS[bot] || null;
 
@@ -197,7 +274,8 @@ export async function botConfig(bot) {
 
 /** Rough cost of one run, and of a month at the chosen schedule. */
 export function botCost(bot, cfg) {
-  const perRun = (cfg.keywords || []).length * (Number(cfg.maxPosts) || 0) * BOTS[bot].price;
+  const n = (cfg.keywords || []).length;
+  const perRun = n * (Number(cfg.maxPosts) || 0) * BOTS[bot].price + (BOTS[bot].perKeyword ? n * (BOTS[bot].startFee || 0) : 0);
   return { perRun, perMonth: cfg.auto ? perRun * (Number(cfg.runsPerDay) || 1) * 30 : 0 };
 }
 
@@ -228,21 +306,30 @@ export async function startBotRun(bot, byId = null, { auto = false } = {}) {
     }
   }
   const maxPosts = Math.min(Math.max(Number(cfg.maxPosts) || b.defaults.maxPosts, 1), 100);
-  const input = b.input({ ...cfg, maxPosts }, keywords);
+  const input = b.perKeyword ? null : b.input({ ...cfg, maxPosts }, keywords);
   const cap = Math.min(Math.max(Number(cfg.cap) || 0.5, 0.05), 5);
   // When the run ends Apify tells us, so the results show up at once (not at the next check)
   const hook = Buffer.from(
     JSON.stringify([{ eventTypes: ["ACTOR.RUN.SUCCEEDED", "ACTOR.RUN.FAILED", "ACTOR.RUN.TIMED_OUT", "ACTOR.RUN.ABORTED"], requestUrl: `${process.env.CRM_URL || "https://inloophub.com"}/api/cron/leadbots` }]),
   ).toString("base64");
-  try {
-    const { data: run } = await apify(`/acts/${b.actor}/runs?maxTotalChargeUsd=${cap}&webhooks=${encodeURIComponent(hook)}`, { method: "POST", body: JSON.stringify(input) });
+  const start = async (inp, queries, capUsd) => {
+    const { data: run } = await apify(`/acts/${b.actor}/runs?maxTotalChargeUsd=${capUsd}&webhooks=${encodeURIComponent(hook)}`, { method: "POST", body: JSON.stringify(inp) });
     const { data, error } = await db()
       .from("lead_bot_runs")
-      .insert({ bot, apify_run_id: run.id, dataset_id: run.defaultDatasetId, queries: keywords, auto, created_by: byId })
+      .insert({ bot, apify_run_id: run.id, dataset_id: run.defaultDatasetId, queries, auto, created_by: byId })
       .select("id")
       .single();
-    if (error) return { ok: false, error: error.message };
-    return { ok: true, id: data.id };
+    if (error) throw new Error(error.message);
+    return data.id;
+  };
+  try {
+    // One search at a time for actors that take a single keyword; the cap is shared between them
+    if (b.perKeyword) {
+      const ids = [];
+      for (const k of keywords) ids.push(await start(b.input({ ...cfg, maxPosts }, [k]), [k], Math.max(0.05, +(cap / keywords.length).toFixed(2))));
+      return { ok: true, id: ids[0] };
+    }
+    return { ok: true, id: await start(input, keywords, cap) };
   } catch (e) {
     return { ok: false, error: e.message };
   }
@@ -258,7 +345,7 @@ export async function leadListeners() {
 /** Collect finished runs of every bot: keep the posts that ask for an agency, skip ones we already have. Safe to call often. */
 export async function syncBotRuns() {
   if (!hasToken()) return { synced: 0 };
-  const { data: runs, error } = await db().from("lead_bot_runs").select("id, bot, apify_run_id, dataset_id, created_at").in("bot", Object.keys(BOTS)).eq("status", "running");
+  const { data: runs, error } = await db().from("lead_bot_runs").select("id, bot, apify_run_id, dataset_id, queries, created_at").in("bot", Object.keys(BOTS)).eq("status", "running");
   if (error || !runs?.length) return { synced: 0 };
   let added = 0;
   for (const r of runs) {
@@ -272,7 +359,7 @@ export async function syncBotRuns() {
       const items = ["SUCCEEDED", "TIMED-OUT", "ABORTED"].includes(run.status) ? await apify(`/datasets/${r.dataset_id || run.defaultDatasetId}/items?clean=true&format=json&limit=3000`) : [];
       const list = Array.isArray(items) ? items : [];
       const found = b.countable(list);
-      const keep = b.pick(list, r.id).filter((p) => p.external_id);
+      const keep = b.pick(list, r.id, r.queries || []).filter((p) => p.external_id);
       let fresh = [];
       if (keep.length) {
         const { data } = await db().from("prospects").upsert(keep, { onConflict: "bot,external_id", ignoreDuplicates: true }).select("id, name");
@@ -301,7 +388,7 @@ export async function syncBotRuns() {
           body: `${fresh
             .slice(0, 3)
             .map((p) => p.name)
-            .join(", ")}${fresh.length > 3 ? ` +${fresh.length - 3} more` : ""} — asking for an agency on ${b.label}.`,
+            .join(", ")}${fresh.length > 3 ? ` +${fresh.length - 3} more` : ""} — ${r.bot === "meta" ? `running ads now${r.queries?.[0] ? ` (“${r.queries[0]}”)` : ""}` : `asking for an agency on ${b.label}`}.`,
           url: b.path,
           tag: `${r.bot}-${r.id}`,
         });
