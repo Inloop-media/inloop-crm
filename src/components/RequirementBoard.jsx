@@ -232,7 +232,7 @@ export function NewRequirement({ recipients }) {
               Details
               <textarea className="field min-h-[90px]" placeholder="Why you need it, links, anything that helps" value={f.details} onChange={set("details")} />
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               <label className="flex flex-col gap-1 text-xs text-muted">
                 Type
                 <select className="field" value={f.category} onChange={set("category")}>

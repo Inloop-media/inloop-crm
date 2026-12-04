@@ -91,7 +91,7 @@ export default function MobileHeader(props) {
       {open && (
         <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true">
           <button aria-label="Close" onClick={() => setOpen(false)} className="absolute inset-0 bg-ink/30 backdrop-blur-sm" />
-          <div className="rise absolute inset-x-0 bottom-0 rounded-t-[32px] bg-panel px-5 pb-[calc(env(safe-area-inset-bottom)+20px)] pt-3">
+          <div className="rise absolute inset-x-0 bottom-0 max-h-[85svh] overflow-y-auto rounded-t-[32px] bg-panel px-5 pb-[calc(env(safe-area-inset-bottom)+20px)] pt-3">
             <div className="mx-auto mb-5 h-1 w-10 rounded-full bg-ink/15" />
             <ProfileBody {...props} showTheme />
           </div>

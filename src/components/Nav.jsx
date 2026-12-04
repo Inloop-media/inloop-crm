@@ -171,7 +171,7 @@ function LeadSearch() {
         <kbd className="rounded-md border border-line bg-panel px-1.5 py-0.5 font-sans text-[10px] font-medium text-muted">⌘K</kbd>
       </form>
       {open && q.trim().length >= 2 && (
-        <div className="pop absolute right-0 top-11 z-50 w-[380px] overflow-hidden p-1.5">
+        <div className="pop absolute right-0 top-11 z-50 w-[380px] max-w-[calc(100vw-24px)] overflow-hidden p-1.5">
           {shown.length ? (
             shown.map((l, i) => (
               <button

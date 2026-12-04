@@ -62,7 +62,7 @@ function AddAsset() {
         createPortal(
           <div className="fixed inset-0 z-50 grid place-items-center p-4">
             <button aria-label="Close" onClick={() => !busy && setOpen(false)} className="absolute inset-0 bg-black/45 backdrop-blur-[2px]" />
-            <form onSubmit={save} className="pop relative flex w-full max-w-md flex-col gap-4 p-6">
+            <form onSubmit={save} className="pop relative flex max-h-[90svh] w-full max-w-md flex-col gap-4 overflow-y-auto p-6">
               <h2 className="text-[16px] font-medium">Add a brand asset</h2>
               <div>
                 <label className="label">What is it</label>

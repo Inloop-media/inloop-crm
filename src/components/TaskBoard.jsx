@@ -170,7 +170,7 @@ export default function TaskBoard({ tasks: initial, showBrand = true }) {
         <div className="fixed inset-0 z-50 grid place-items-center p-4">
           <button aria-label="Close" onClick={() => setAsk(null)} className="absolute inset-0 bg-black/45" />
           <form
-            className="pop relative flex w-full max-w-md flex-col gap-3 p-5"
+            className="pop relative flex max-h-[90svh] w-full max-w-md flex-col gap-3 overflow-y-auto p-5"
             onSubmit={(e) => {
               e.preventDefault();
               apply(ask.task, ask.m, ask.text);

@@ -36,7 +36,7 @@ function Row({ r, i, set, remove, busy }) {
           </button>
         )}
       </div>
-      <div className="mt-2 grid grid-cols-5 gap-1.5 pl-7">
+      <div className="mt-2 grid grid-cols-3 gap-1.5 pl-7 sm:grid-cols-5">
         {KINDS.map(([k, l]) => (
           <label key={k} className="flex flex-col rounded-xl bg-panel-2 px-2 py-1.5">
             <span className="text-[10.5px] text-muted">{l} / mo</span>

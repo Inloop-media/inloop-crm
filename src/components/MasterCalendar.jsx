@@ -115,7 +115,7 @@ function BrandDropdown({ total, on, setAll, children }) {
         />
       </button>
       {open && (
-        <div className="pop absolute left-0 top-12 z-30 w-[280px] p-2">
+        <div className="pop absolute left-0 top-12 z-30 w-[280px] max-w-[calc(100vw-32px)] p-2">
           <div className="flex justify-end gap-3 px-1.5 pb-1 text-[11.5px]">
             <button
               onClick={() => setAll(true)}

@@ -179,7 +179,7 @@ export default async function CrmLayout({ children }) {
         />
         <div className="md:flex md:min-w-0 md:flex-1 md:flex-col md:gap-2.5">
           <div id="scroller" className="app-canvas min-w-0 md:min-h-0 md:flex-1 md:overflow-y-auto md:rounded-2xl md:border md:border-line">
-            <main className="relative z-[1] min-w-0 pb-[calc(env(safe-area-inset-bottom)+104px)] md:pb-6">{children}</main>
+            <main className="relative min-w-0 pb-[calc(env(safe-area-inset-bottom)+104px)] md:pb-6">{children}</main>
           </div>
           <footer className="hidden h-10 shrink-0 items-center justify-between rounded-2xl border border-line bg-panel px-4 text-[11px] text-muted md:flex">
             <span>

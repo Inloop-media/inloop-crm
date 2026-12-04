@@ -254,8 +254,10 @@ function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete 
   );
   const assigning = !isNew && !item.task && canAssign;
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+  // On <body>, so the phone's top bar and tab bar can't sit on top of it (the page box traps z-index)
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex justify-end">
       <button aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
       <aside className="relative flex h-full w-full max-w-lg flex-col border-l border-line bg-panel shadow-2xl">
         <header className="flex items-center gap-3 border-b border-line px-5 py-4">
@@ -273,7 +275,7 @@ function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete 
 
         <form
           id="cal-item"
-          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-5"
+          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 pb-[calc(env(safe-area-inset-bottom)+24px)] pt-5"
           onSubmit={(e) => {
             e.preventDefault();
             run(() => saveCalendarItem({ ...f, refs, extra, id: item.id, brand_id: brandId }), onClose);
@@ -491,7 +493,7 @@ function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete 
         </form>
 
         {canEdit && (
-          <footer className="flex items-center gap-2 border-t border-line px-5 py-4">
+          <footer className="flex items-center gap-2 border-t border-line px-5 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-4">
             {!isNew && canDelete && (
               <button
                 type="button"
@@ -512,7 +514,8 @@ function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete 
           </footer>
         )}
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -641,7 +644,7 @@ function LockBar({ brandId, lock, canLock }) {
         createPortal(
         <div className="fixed inset-0 z-[70] grid place-items-center p-4">
           <button aria-label="Stay" onClick={() => setLeaving(null)} className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" />
-          <div className="pop relative flex w-full max-w-sm flex-col gap-4 p-5">
+          <div className="pop relative flex max-h-[90svh] w-full max-w-sm flex-col gap-4 overflow-y-auto p-5">
             <div className="flex items-start gap-3">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-amber-400/15 text-amber-400">
                 <Icon name="lock" size={17} />

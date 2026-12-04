@@ -348,7 +348,7 @@ export default function QuickAssign({ brands, people, defaultBrand = "", label =
                 {error && <p className="text-[13px] text-rose-500">{error}</p>}
               </div>
 
-              <footer className="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
+              <footer className="flex flex-wrap items-center gap-2 border-t border-line px-6 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-4 sm:pb-4">
                 <button type="button" disabled={pending} onClick={(e) => submit(e, true)} className="text-[12.5px] text-muted hover:text-ink">
                   Assign & add another
                 </button>

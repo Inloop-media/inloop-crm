@@ -59,7 +59,7 @@ function Popup({ title, onClose, children, width = 560 }) {
             <Icon name="x" size={14} />
           </button>
         </header>
-        <div className="overflow-y-auto px-6 py-5">{children}</div>
+        <div className="overflow-y-auto px-6 pb-[calc(env(safe-area-inset-bottom)+20px)] pt-5 sm:pb-5">{children}</div>
       </div>
     </div>,
     document.body
