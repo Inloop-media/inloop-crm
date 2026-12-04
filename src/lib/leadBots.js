@@ -264,6 +264,22 @@ async function apify(path, init = {}) {
   return body;
 }
 
+/** Why a run failed, in Apify's words: its status message, or the last error lines of its log. */
+async function whyFailed(run) {
+  const status = `Apify run ${String(run.status).toLowerCase()}`;
+  try {
+    const res = await fetch(`${API}/logs/${run.id}`, { headers: { Authorization: `Bearer ${process.env.APIFY_TOKEN}` }, cache: "no-store" });
+    const lines = (await res.text())
+      .split("\n")
+      .map((l) => l.replace(/^\S+Z\s+/, "").trim())
+      .filter((l) => /error|fail|invalid|must|not allowed|blocked|denied|limit/i.test(l));
+    const msg = [run.statusMessage, ...lines.slice(-2)].filter(Boolean).join(" · ");
+    return `${status}${msg ? `: ${msg}` : ""}`.slice(0, 500);
+  } catch {
+    return `${status}${run.statusMessage ? `: ${run.statusMessage}` : ""}`.slice(0, 500);
+  }
+}
+
 /** A bot's settings (defaults filled in). */
 export async function botConfig(bot) {
   const b = botOf(bot);
@@ -376,7 +392,7 @@ export async function syncBotRuns() {
           found,
           added: fresh.length,
           cost_usd: cost,
-          error: ok ? null : `Apify run ${String(run.status).toLowerCase()}`,
+          error: ok ? null : await whyFailed(run),
           finished_at: new Date().toISOString(),
         })
         .eq("id", r.id)

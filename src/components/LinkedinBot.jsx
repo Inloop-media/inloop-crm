@@ -212,7 +212,7 @@ export function LinkedinRuns({ runs }) {
                 {when(r.created_at)}
                 <span className="text-faint"> · {r.auto ? "daily" : r.by?.name?.split(" ")[0] || "—"}</span>
               </span>
-              <span className="block truncate text-[11.5px] text-muted">
+              <span className={`block text-[11.5px] text-muted ${r.status === "failed" ? "break-words" : "truncate"}`}>
                 {r.status === "running" ? "Searching…" : r.status === "failed" ? r.error || "Failed" : `${r.found} posts read · ${r.added} new people`}
               </span>
             </span>
