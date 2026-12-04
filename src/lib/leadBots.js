@@ -118,8 +118,10 @@ export const BOTS = {
   reddit: {
     label: "Reddit",
     path: "/bots/reddit",
-    actor: "trudax~reddit-scraper-lite",
-    price: 0.0018, // USD a post, free plan
+    // Searches Reddit without a Reddit login (the old trudax actor started asking for one)
+    actor: "automation-lab~reddit-scraper",
+    price: 0.00115, // USD a post, free plan
+    startFee: 0.003, // USD a run
     emoji: "🟠",
     defaults: {
       keywords: [
@@ -139,39 +141,34 @@ export const BOTS = {
       cap: 0.5,
     },
     input: (cfg, keywords) => ({
-      searches: keywords,
-      startUrls: [],
-      ignoreStartUrls: true,
-      searchPosts: true,
-      searchComments: false,
-      searchCommunities: false,
-      searchUsers: false,
+      searchQueries: keywords,
       sort: "new",
-      time: { "24h": "day", week: "week", month: "month" }[cfg.since] || "week",
-      skipComments: true,
-      includeNSFW: false,
-      maxPostCount: cfg.maxPosts,
-      maxItems: keywords.length * cfg.maxPosts,
+      timeFilter: { "24h": "day", week: "week", month: "month" }[cfg.since] || "week",
+      postedAfter: { "24h": "24 hours", week: "7 days", month: "30 days" }[cfg.since] || "7 days",
+      maxPostsPerSource: cfg.maxPosts,
+      includeComments: false,
+      includeNsfw: false,
+      deduplicatePosts: true,
     }),
     pick: (items, runId) =>
       items
-        .filter((i) => (i.dataType || "post") === "post" && (i.title || i.body))
-        .map((i) => ({ i, text: [i.title, i.body].filter(Boolean).join("\n\n") }))
+        .filter((i) => (i.type || "post") === "post" && (i.title || i.selfText))
+        .map((i) => ({ i, text: [i.title, i.selfText].filter(Boolean).join("\n\n") }))
         .filter(({ text }) => isAsk(text))
         .map(({ i, text }) => ({
           bot: "reddit",
-          external_id: String(i.id || i.parsedId || i.url || "").slice(0, 200),
-          name: i.username ? `u/${i.username}` : "Reddit user",
-          headline: String(i.communityName || (i.parsedCommunityName ? `r/${i.parsedCommunityName}` : "")).slice(0, 400),
-          profile_url: i.username ? `https://www.reddit.com/user/${i.username}` : "",
-          post_url: cleanUrl(i.url).slice(0, 500),
+          external_id: String(i.id || i.url || "").slice(0, 200),
+          name: i.author && i.author !== "[deleted]" ? `u/${i.author}` : "Reddit user",
+          headline: i.subreddit ? `r/${i.subreddit}` : "",
+          profile_url: i.author && i.author !== "[deleted]" ? `https://www.reddit.com/user/${i.author}` : "",
+          post_url: cleanUrl(i.url || (i.permalink ? `https://www.reddit.com${i.permalink}` : "")).slice(0, 500),
           post_text: text.slice(0, 5000),
           posted_at: i.createdAt || null,
-          likes: Number(i.upVotes) || 0,
-          comments: Number(i.numberOfComments) || 0,
+          likes: Number(i.score) || 0,
+          comments: Number(i.numComments) || 0,
           run_id: runId,
         })),
-    countable: (items) => items.filter((i) => (i.dataType || "post") === "post").length,
+    countable: (items) => items.filter((i) => (i.type || "post") === "post").length,
   },
   // Businesses that are running Facebook / Instagram ads right now (Meta Ad Library): they're paying for
   // marketing, so they need creatives. One card per advertiser, not per ad. One Apify run per keyword.
@@ -291,7 +288,7 @@ export async function botConfig(bot) {
 /** Rough cost of one run, and of a month at the chosen schedule. */
 export function botCost(bot, cfg) {
   const n = (cfg.keywords || []).length;
-  const perRun = n * (Number(cfg.maxPosts) || 0) * BOTS[bot].price + (BOTS[bot].perKeyword ? n * (BOTS[bot].startFee || 0) : 0);
+  const perRun = n * (Number(cfg.maxPosts) || 0) * BOTS[bot].price + (BOTS[bot].startFee || 0) * (BOTS[bot].perKeyword ? n : 1);
   return { perRun, perMonth: cfg.auto ? perRun * (Number(cfg.runsPerDay) || 1) * 30 : 0 };
 }
 
