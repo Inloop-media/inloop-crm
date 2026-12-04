@@ -5,7 +5,7 @@ import { OPEN_TASK } from "@/lib/constants";
 import { workerAuthorised } from "@/lib/worker-auth";
 import { runReminders } from "@/lib/reminders";
 import { calendarReminders } from "@/lib/calendarReminders";
-import { linkedinCron } from "@/lib/linkedinBot";
+import { syncBotRuns } from "@/lib/leadBots";
 
 const HOUR = 3600 * 1000;
 
@@ -36,7 +36,8 @@ export async function GET(request) {
   const iso = (t) => new Date(t).toISOString();
 
   const digests = await runReminders(now);
-  const linkedin = await linkedinCron().catch((e) => ({ linkedin: String(e?.message || e) }));
+  // The lead bots start on their own cron (/api/cron/leadbots); here we only collect anything left over
+  const linkedin = { leadBots: await syncBotRuns().catch((e) => String(e?.message || e)) };
   const digestsOn = digests.morning !== "skipped (run migration 014)" && digests.evening !== "skipped (run migration 014)" && digests.followUps !== "skipped (run migration 014)";
 
   const [{ data: soon, error }, { data: late }] = await Promise.all([

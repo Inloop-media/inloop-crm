@@ -1,10 +1,10 @@
 "use client";
-// Bots → LinkedIn leads: run the search, the settings, recent searches, and one card per person found.
+// Lead bots (LinkedIn, Reddit): run the search, the settings, recent searches, and one card per person found.
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
-import { makeLeadFromProspect, refreshLinkedin, runLinkedinNow, saveLinkedinConfig, setProspectSkipped } from "@/app/(crm)/bots/linkedin/actions";
+import { makeLeadFromProspect, refreshBots, runBotNow, saveBotConfig, setProspectSkipped } from "@/app/(crm)/bots/linkedin/actions";
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 function ago(iso) {
@@ -18,18 +18,18 @@ function ago(iso) {
 }
 
 /** "Run now" — and while a search runs, keep checking for its results. */
-export function LinkedinRunButton({ running }) {
+export function LinkedinRunButton({ running, bot = "linkedin" }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   useEffect(() => {
     if (!running) return;
     const t = setInterval(async () => {
-      await refreshLinkedin().catch(() => {});
+      await refreshBots(bot).catch(() => {});
       router.refresh();
     }, 20000);
     return () => clearInterval(t);
-  }, [running, router]);
+  }, [running, router, bot]);
   return (
     <span className="flex flex-col items-end gap-1">
       <button
@@ -38,7 +38,7 @@ export function LinkedinRunButton({ running }) {
         onClick={() =>
           start(async () => {
             setError("");
-            const r = await runLinkedinNow().catch((e) => ({ ok: false, error: e.message }));
+            const r = await runBotNow(bot).catch((e) => ({ ok: false, error: e.message }));
             if (!r.ok) setError(r.error);
             router.refresh();
           })
@@ -52,7 +52,7 @@ export function LinkedinRunButton({ running }) {
   );
 }
 
-export function ProspectCard({ p, canLead }) {
+export function ProspectCard({ p, canLead, canOpenLeads = true }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(false);
@@ -87,9 +87,15 @@ export function ProspectCard({ p, canLead }) {
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
         {p.status === "lead" ? (
-          <a href={`/leads/${p.lead_id}`} className="btn-ghost btn-sm">
-            <Icon name="check" size={12} /> Open lead
-          </a>
+          canOpenLeads ? (
+            <a href={`/leads/${p.lead_id}`} className="btn-ghost btn-sm">
+              <Icon name="check" size={12} /> Open lead
+            </a>
+          ) : (
+            <span className="flex items-center gap-1.5 text-[12px] font-medium text-emerald-500">
+              <Icon name="check" size={12} /> Added to Leads — the sales head takes it from here
+            </span>
+          )
         ) : (
           <>
             {canLead && (
@@ -99,7 +105,7 @@ export function ProspectCard({ p, canLead }) {
                 onClick={() =>
                   act(
                     () => makeLeadFromProspect(p.id),
-                    (r) => router.push(`/leads/${r.leadId}`),
+                    (r) => (canOpenLeads ? router.push(`/leads/${r.leadId}`) : router.refresh()),
                   )
                 }
                 className="btn-primary btn-sm"
@@ -121,7 +127,7 @@ export function ProspectCard({ p, canLead }) {
   );
 }
 
-export function LinkedinSettings({ cfg, since, perRun }) {
+export function LinkedinSettings({ cfg, since, perRun, bot = "linkedin", price = 0.002, runsPerDay = [1, 2, 3] }) {
   const router = useRouter();
   const [f, setF] = useState({ ...cfg, keywords: cfg.keywords.join("\n") });
   const [pending, start] = useTransition();
@@ -133,7 +139,7 @@ export function LinkedinSettings({ cfg, since, perRun }) {
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const r = await saveLinkedinConfig(f).catch((er) => ({ ok: false, error: er.message }));
+          const r = await saveBotConfig(bot, f).catch((er) => ({ ok: false, error: er.message }));
           setMsg(r.ok ? "Saved ✓" : r.error);
           if (r.ok) router.refresh();
         });
@@ -164,11 +170,23 @@ export function LinkedinSettings({ cfg, since, perRun }) {
         Most one search may spend (USD)
         <input type="number" min={0.05} max={5} step={0.05} className="field" value={f.cap} onChange={set("cap")} />
       </label>
-      <label className="flex items-center gap-2 text-[13px]">
-        <input type="checkbox" checked={f.auto} onChange={set("auto")} /> Run by itself every morning
-      </label>
+      <div className="flex flex-wrap items-center gap-2 text-[13px]">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={f.auto} onChange={set("auto")} /> Run by itself
+        </label>
+        {f.auto && (
+          <select className="field !w-auto !py-1 text-[12.5px]" value={f.runsPerDay || 1} onChange={set("runsPerDay")}>
+            {runsPerDay.map((n) => (
+              <option key={n} value={n}>
+                {n === 1 ? "once a day" : n === 2 ? "twice a day" : `${n} times a day`}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
       <p className="text-[11.5px] text-faint">
-        Up to ~${perRun} a search ($0.002 a post). Apify&apos;s free plan gives $5 a month{f.auto ? ` — every day that's ~$${(perRun * 30).toFixed(2)} a month` : ""}.
+        Up to ~${perRun} a search (${price} a post). Apify&apos;s free plan gives $5 a month
+        {f.auto ? ` — at this schedule that's ~$${(perRun * (Number(f.runsPerDay) || 1) * 30).toFixed(2)} a month for this bot` : ""}. New posts show up as soon as a search ends.
       </p>
       <div className="flex items-center gap-3">
         <button disabled={pending} className="btn-primary btn-sm">

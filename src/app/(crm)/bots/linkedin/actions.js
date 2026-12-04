@@ -1,24 +1,27 @@
 "use server";
+// The lead bots (LinkedIn, Reddit): settings, "Run now", collecting results, and turning a post into a lead.
 
 import { revalidatePath } from "next/cache";
 import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { addEvents } from "@/lib/leads";
 import { pingLive } from "@/lib/live";
-import { canCreateLead, canUseLeadBots } from "@/lib/permissions";
-import { DEFAULTS, MIGRATION, SINCE, startLinkedinRun, syncLinkedinRuns } from "@/lib/linkedinBot";
+import { canUseLeadBots } from "@/lib/permissions";
+import { BOTS, MIGRATION, RUNS_PER_DAY, SINCE, startBotRun, syncBotRuns } from "@/lib/leadBots";
 
 const fail = (error) => ({ ok: false, error: String(error?.message || error).slice(0, 300) });
-const NO = "Only admin, the sales head and the tech heads use the LinkedIn bot.";
-const done = () => {
-  revalidatePath("/bots/linkedin");
+const NO = "Only admin, the sales head and the tech heads use the lead bots.";
+const done = (bot) => {
+  revalidatePath(BOTS[bot]?.path || "/bots/linkedin");
   return { ok: true };
 };
 
-/** Save the keywords and limits. */
-export async function saveLinkedinConfig(input) {
+/** Save a bot's keywords, limits and schedule. */
+export async function saveBotConfig(bot, input) {
   const me = await requireMember();
   if (!canUseLeadBots(me)) return fail(NO);
+  const b = BOTS[bot];
+  if (!b) return fail("Unknown bot.");
   const keywords = [
     ...new Set(
       String(input?.keywords || "")
@@ -30,30 +33,32 @@ export async function saveLinkedinConfig(input) {
   if (!keywords.length) return fail("Add at least one keyword.");
   const settings = {
     keywords,
-    maxPosts: Math.min(Math.max(Math.round(Number(input?.maxPosts) || DEFAULTS.maxPosts), 1), 100),
-    since: SINCE.some(([v]) => v === input?.since) ? input.since : DEFAULTS.since,
+    maxPosts: Math.min(Math.max(Math.round(Number(input?.maxPosts) || b.defaults.maxPosts), 1), 100),
+    since: SINCE.some(([v]) => v === input?.since) ? input.since : b.defaults.since,
     auto: Boolean(input?.auto),
-    cap: Math.min(Math.max(Number(input?.cap) || DEFAULTS.cap, 0.05), 5),
+    runsPerDay: RUNS_PER_DAY.includes(Number(input?.runsPerDay)) ? Number(input.runsPerDay) : 1,
+    cap: Math.min(Math.max(Number(input?.cap) || b.defaults.cap, 0.05), 5),
   };
-  const { error } = await db().from("bot_config").upsert({ bot: "linkedin", settings, updated_at: new Date().toISOString() });
+  const { error } = await db().from("bot_config").upsert({ bot, settings, updated_at: new Date().toISOString() });
   if (error) return fail(/bot_config/.test(error.message) ? MIGRATION : error);
-  return done();
+  return done(bot);
 }
 
-export async function runLinkedinNow() {
+export async function runBotNow(bot) {
   const me = await requireMember();
   if (!canUseLeadBots(me)) return fail(NO);
-  const r = await startLinkedinRun(me.id);
+  if (!BOTS[bot]) return fail("Unknown bot.");
+  const r = await startBotRun(bot, me.id);
   if (!r.ok) return r;
-  return done();
+  return done(bot);
 }
 
 /** Check Apify for finished runs now. */
-export async function refreshLinkedin() {
+export async function refreshBots(bot) {
   const me = await requireMember();
   if (!canUseLeadBots(me)) return fail(NO);
-  const r = await syncLinkedinRuns();
-  revalidatePath("/bots/linkedin");
+  const r = await syncBotRuns();
+  revalidatePath(BOTS[bot]?.path || "/bots/linkedin");
   return { ok: true, ...r };
 }
 
@@ -62,36 +67,38 @@ const company = (headline) => (String(headline).match(/(?:\bat\b|@)\s*([^|•·,
 /** Turn a prospect into a normal lead (unassigned — the sales head hands it out). */
 export async function makeLeadFromProspect(id) {
   const me = await requireMember();
-  if (!canCreateLead(me)) return fail("Only admin and the sales head add leads.");
+  // Whoever runs the lead bots turns a post into a lead (admin / ops, the sales head, the development managers)
+  if (!canUseLeadBots(me)) return fail("Only the people who run the lead bots add leads from here.");
   const { data: p } = await db().from("prospects").select("*").eq("id", id).maybeSingle();
   if (!p) return fail("Not found.");
   if (p.lead_id) return { ok: true, leadId: p.lead_id };
-  const [first, ...rest] = String(p.name || "LinkedIn lead").split(" ");
+  const reddit = p.bot === "reddit";
+  const [first, ...rest] = String(p.name || (reddit ? "Reddit lead" : "LinkedIn lead")).split(" ");
   const posted = p.posted_at ? new Date(p.posted_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }) : "";
   const row = {
     first_name: first.slice(0, 100),
     last_name: rest.join(" ").slice(0, 100),
-    brand: company(p.headline),
+    brand: reddit ? "" : company(p.headline),
     details: [
-      `Asked on LinkedIn${posted ? ` (${posted})` : ""}:`,
+      `Asked on ${reddit ? `Reddit${p.headline ? ` (${p.headline})` : ""}` : "LinkedIn"}${posted ? ` (${posted})` : ""}:`,
       p.post_text,
       "",
-      p.headline && `Headline: ${p.headline}`,
+      !reddit && p.headline && `Headline: ${p.headline}`,
       p.post_url && `Post: ${p.post_url}`,
       p.profile_url && `Profile: ${p.profile_url}`,
     ]
-      .filter((x) => x !== false && x !== null)
+      .filter((x) => x !== false && x !== null && x !== undefined)
       .join("\n")
       .slice(0, 8000),
-    source: "linkedin",
+    source: reddit ? "reddit" : "linkedin",
   };
   const { data: lead, error } = await db().from("leads").insert(row).select("id").single();
   if (error) return fail(error);
-  await addEvents(lead.id, me.id, [{ type: "created", data: { source: "linkedin" } }]);
+  await addEvents(lead.id, me.id, [{ type: "created", data: { source: row.source } }]);
   await db().from("prospects").update({ status: "lead", lead_id: lead.id, acted_by: me.id, acted_at: new Date().toISOString() }).eq("id", p.id);
   revalidatePath("/leads");
   pingLive("leads");
-  revalidatePath("/bots/linkedin");
+  done(p.bot);
   return { ok: true, leadId: lead.id };
 }
 
@@ -99,11 +106,12 @@ export async function makeLeadFromProspect(id) {
 export async function setProspectSkipped(id, skipped = true) {
   const me = await requireMember();
   if (!canUseLeadBots(me)) return fail(NO);
-  const { error } = await db()
+  const { data, error } = await db()
     .from("prospects")
     .update({ status: skipped ? "skipped" : "new", acted_by: me.id, acted_at: new Date().toISOString() })
     .eq("id", id)
-    .neq("status", "lead");
+    .neq("status", "lead")
+    .select("bot");
   if (error) return fail(error);
-  return done();
+  return done(data?.[0]?.bot);
 }

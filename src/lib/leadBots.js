@@ -1,0 +1,367 @@
+import "server-only";
+// Lead bots: find people who are asking for an agency themselves — on LinkedIn and on Reddit — so the team
+// talks to people who already want one (not cold calls). Both run on Apify (no login of ours, so no account
+// is at risk). "Run now" or the schedule starts a run; when it finishes Apify calls /api/cron/leadbots back
+// and the good posts land in `prospects` right away ("Make lead" turns one into a normal lead).
+// Each run has a spending cap, and the page shows what a month will cost.
+import { db } from "@/lib/supabase/server";
+import { pushTo } from "@/lib/push";
+import { listGroups } from "@/lib/leads";
+import { headIdsOf } from "@/lib/groups";
+
+const API = "https://api.apify.com/v2";
+export const MIGRATION = "Run migration 041_linkedin_bot.sql in Supabase first.";
+/** "Run now" waits this long after the last search (it would only read the same posts again). */
+export const GAP_HOURS = 4;
+export const hasToken = () => Boolean(process.env.APIFY_TOKEN);
+export const SINCE = [
+  ["24h", "Last 24 hours"],
+  ["week", "Last 7 days"],
+  ["month", "Last 30 days"],
+];
+export const RUNS_PER_DAY = [1, 2, 3];
+
+const cleanUrl = (u) => String(u || "").split("?")[0];
+
+/* ------------------------------ Filter ------------------------------ */
+
+// Someone asking for an agency (within a few words): "looking for a digital marketing agency", "can anyone
+// recommend a branding studio"… — or for someone to run their social media / ads / website for them.
+const WHAT = "(?:agency|agencies|studio|studios|firm|production house)";
+const ASK_WORDS = "(?:looking for|look(?:ing)? out for|in search of|searching for|seeking|need(?:ed|s)?|require[sd]?|want(?:ed)?|hiring|recommend(?:ation)?s?|suggest(?:ion)?s?|referrals?|anyone (?:know|have|recommend)|can anyone|who can|help me find)";
+const ASK = new RegExp(`\\b${ASK_WORDS}\\b[^.?!\\n]{0,60}?\\b${WHAT}`, "i");
+const ASK_SOMEONE = new RegExp(
+  `\\b${ASK_WORDS}\\b[^.?!\\n]{0,40}?\\b(?:someone|somebody|a team|people)\\b[^.?!\\n]{0,20}?\\b(?:to |who (?:can|could|will) )(?:handle|manage|run|take care of|grow|do|build|make|shoot|create)\\b[^.?!\\n]{0,30}?\\b(?:social media|instagram|insta|marketing|ads|website|web ?site|content|branding|reels|videos?|shoot)`,
+  "i",
+);
+// …and not someone selling their own services, thanking a client, or sharing an article
+const OFFER =
+  /\b(we offer|we provide|we deliver|we specialize|our services|our agency|our team (?:can|will)|i help|we help|let me help|i offer|i provide|i can help|dm (?:me|us)(?: for| to| now)?|inbox (?:me|us)|hire me|available for (?:freelance|work|new|projects)|open to work|check out (?:my|our)|my portfolio|book a (?:free )?(?:call|consultation)|let'?s connect if|i'?m a (?:freelance|designer|developer|marketer|digital)|i am a (?:freelance|designer|developer|marketer|digital)|we'?re an? (?:agency|studio)|for choosing|ready to grow|grow your business|package|free audit|limited budget|starting at|per month only|link in (?:bio|comments)|looking for the best|top \d+|best [^.]{0,30} agencies|for your (?:business|brand|clinic|company|startup)|your business|let'?s understand|what'?s the difference|difference between|here'?s how|tips to|key takeaways|how (?:do|did) (?:you|i|we) (?:find|get|land) (?:clients|customers)|\[for hire\]|for hire\b)\b/i;
+// …and not a job opening or a recruiter's post — we want clients, not jobs
+const JOB =
+  /\b(part[- ]?time|full[- ]?time|internship|intern\b|job (?:opening|role|post)|it'?s a (?:part|full)|vacancy|vacancies|salary|stipend|ctc|lpa|per hour|hourly|send (?:your )?(?:cv|resume)|share (?:your )?(?:cv|resume)|apply (?:now|here|at|via)|how to apply|years? of experience|yrs? exp|responsible for\s*:|responsibilities|requirements\s*:|qualifications|job description|jd\b|we'?re hiring|we are hiring|#hiring|#jobs?|open (?:role|position)s?|position\s*:|role\s*:|work from home|wfh|remote (?:job|role|position)|candidates?|opportunit(?:y|ies) (?:for|in)|senior[- ](?:level|commercial) (?:roles?|opportunit)|next (?:career )?move|recruit(?:er|ing|ment)|headhunt(?:er|ing)?|talent acquisition|join (?:our|my) team)\b/i;
+
+/** "Need a designer? Need a video editor? Need ads?" — a list of needs is an ad, not someone asking. */
+const salesList = (t) => (t.match(/\bneed (?:a|an|someone)\b[^?\n]{0,40}\?/gi) || []).length >= 2;
+
+// The person themselves (or their client) needs one — not a story, a listicle or an ad
+const GENUINE =
+  /(?:\b(?:we|i|we'?re|i'?m|we are|i am|our (?:client|company|brand|startup|team|business|firm)|one of our clients|my (?:client|company|brand|startup|business))\s+(?:is |are |am )?(?:currently |actively |urgently )?(?:looking|searching|seeking|in search|in need|need|require|want|hiring)|\b(?:can|could|does|do) (?:anyone|anybody|someone|you)\b|\bany(?:one)? (?:recommend|suggest)|\brecommendations?\b|\bplease (?:recommend|suggest)|\bsuggest (?:me )?(?:a|an|some|good|any)\b|^\W*(?:\[[^\]]{1,20}\]\s*)?(?:looking|searching) for (?:a|an|someone|good)\b|^\W*(?:\[[^\]]{1,20}\]\s*)?need (?:a|an|someone|help)\b)/im;
+// "Looking for a digital marketing agency?" — a question to the reader is an ad
+const RHETORICAL = new RegExp(`\\b(?:looking for|need|searching for|want|struggling to find)\\b[^.?!\\n]{0,60}?\\b${WHAT}[^.?!\\n]*\\?`, "i");
+// Profiles that sell marketing themselves (their own headline says so)
+const SELLER =
+  /(digital marketing|marketing (?:specialist|consultant|expert|strategist|manager|agency|professional)|performance marketing|media buyer|social media (?:manager|marketer|specialist|strategist)|\bseo\b|ads (?:specialist|expert|manager)|meta ads|google ads|growth (?:marketer|hacker|partner)|web (?:developer|designer)|full[- ]?stack|ui\/?ux|graphic designer|video editor|creative (?:strategist|director)|content (?:creator|strategist)|brand strateg|gtm|agency (?:owner|founder)|founder (?:of|@|at) [^|]*(?:media|digital|marketing|studio|agency|creative)|\bagency\b|recruit|talent acquisition|headhunt)/i;
+
+/** Is this post someone asking for an agency (not someone selling, a story, an article, a job or a recruiter)? */
+export const isAsk = (text, headline = "") => {
+  const t = String(text || "");
+  if (!(ASK.test(t) || ASK_SOMEONE.test(t)) || !GENUINE.test(t)) return false;
+  if (OFFER.test(t) || JOB.test(t) || salesList(t)) return false;
+  if (RHETORICAL.test(t) && !/\b(?:can|could|does) (?:anyone|anybody)|\bany(?:one)? (?:recommend|suggest)/i.test(t)) return false;
+  return !SELLER.test(String(headline || ""));
+};
+
+/* ------------------------------ The bots ------------------------------ */
+
+export const BOTS = {
+  linkedin: {
+    label: "LinkedIn",
+    path: "/bots/linkedin",
+    actor: "harvestapi~linkedin-post-search",
+    price: 0.002, // USD a post, free plan
+    emoji: "💼",
+    defaults: {
+      keywords: [
+        "looking for digital marketing agency",
+        "looking for social media agency",
+        "recommend marketing agency",
+        "looking for branding agency",
+        "recommend creative agency",
+        "looking for website development agency",
+        "looking for performance marketing agency",
+        "need video production agency",
+        "looking for content creation agency",
+        "need someone to handle our social media",
+      ],
+      maxPosts: 10,
+      since: "24h",
+      auto: false,
+      runsPerDay: 1,
+      cap: 0.5,
+    },
+    input: (cfg, keywords) => ({ searchQueries: keywords, maxPosts: cfg.maxPosts, postedLimit: cfg.since || "24h", sortBy: "date", profileScraperMode: "short" }),
+    /** Apify's items → prospects (only the ones asking for an agency). */
+    pick: (items, runId) =>
+      items
+        .filter((i) => (i.type || "post") === "post" && i.content)
+        .map((i) => ({ i, text: String(i.content) }))
+        .filter(({ i, text }) => isAsk(text, i.author?.info))
+        .map(({ i, text }) => {
+          const a = i.author || {};
+          return {
+            bot: "linkedin",
+            external_id: String(i.id || i.linkedinUrl || "").slice(0, 200),
+            name: String(a.name || "").slice(0, 200),
+            headline: String(a.info || "").slice(0, 400),
+            profile_url: cleanUrl(a.linkedinUrl).slice(0, 500),
+            post_url: cleanUrl(i.linkedinUrl).slice(0, 500),
+            post_text: text.slice(0, 5000),
+            posted_at: i.postedAt?.date || (i.postedAt?.timestamp ? new Date(i.postedAt.timestamp).toISOString() : null),
+            likes: Number(i.engagement?.likes) || 0,
+            comments: Number(i.engagement?.comments) || 0,
+            run_id: runId,
+          };
+        }),
+    countable: (items) => items.filter((i) => (i.type || "post") === "post" && i.content).length,
+  },
+  reddit: {
+    label: "Reddit",
+    path: "/bots/reddit",
+    actor: "trudax~reddit-scraper-lite",
+    price: 0.0018, // USD a post, free plan
+    emoji: "🟠",
+    defaults: {
+      keywords: [
+        "looking for marketing agency",
+        "looking for social media agency",
+        "recommend a branding agency",
+        "need a creative agency",
+        "looking for a video production agency",
+        "need someone to manage our social media",
+        "looking for agency for my startup",
+        "recommend digital marketing agency india",
+      ],
+      maxPosts: 15,
+      since: "week",
+      auto: false,
+      runsPerDay: 1,
+      cap: 0.5,
+    },
+    input: (cfg, keywords) => ({
+      searches: keywords,
+      startUrls: [],
+      ignoreStartUrls: true,
+      searchPosts: true,
+      searchComments: false,
+      searchCommunities: false,
+      searchUsers: false,
+      sort: "new",
+      time: { "24h": "day", week: "week", month: "month" }[cfg.since] || "week",
+      skipComments: true,
+      includeNSFW: false,
+      maxPostCount: cfg.maxPosts,
+      maxItems: keywords.length * cfg.maxPosts,
+    }),
+    pick: (items, runId) =>
+      items
+        .filter((i) => (i.dataType || "post") === "post" && (i.title || i.body))
+        .map((i) => ({ i, text: [i.title, i.body].filter(Boolean).join("\n\n") }))
+        .filter(({ text }) => isAsk(text))
+        .map(({ i, text }) => ({
+          bot: "reddit",
+          external_id: String(i.id || i.parsedId || i.url || "").slice(0, 200),
+          name: i.username ? `u/${i.username}` : "Reddit user",
+          headline: String(i.communityName || (i.parsedCommunityName ? `r/${i.parsedCommunityName}` : "")).slice(0, 400),
+          profile_url: i.username ? `https://www.reddit.com/user/${i.username}` : "",
+          post_url: cleanUrl(i.url).slice(0, 500),
+          post_text: text.slice(0, 5000),
+          posted_at: i.createdAt || null,
+          likes: Number(i.upVotes) || 0,
+          comments: Number(i.numberOfComments) || 0,
+          run_id: runId,
+        })),
+    countable: (items) => items.filter((i) => (i.dataType || "post") === "post").length,
+  },
+};
+const botOf = (bot) => BOTS[bot] || null;
+
+async function apify(path, init = {}) {
+  const res = await fetch(`${API}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${process.env.APIFY_TOKEN}`, "Content-Type": "application/json", ...(init.headers || {}) },
+    cache: "no-store",
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body?.error?.message || `Apify said ${res.status}`);
+  return body;
+}
+
+/** A bot's settings (defaults filled in). */
+export async function botConfig(bot) {
+  const b = botOf(bot);
+  const { data, error } = await db().from("bot_config").select("settings").eq("bot", bot).maybeSingle();
+  if (error) return { ...b.defaults, migration: true };
+  return { ...b.defaults, ...(data?.settings || {}) };
+}
+
+/** Rough cost of one run, and of a month at the chosen schedule. */
+export function botCost(bot, cfg) {
+  const perRun = (cfg.keywords || []).length * (Number(cfg.maxPosts) || 0) * BOTS[bot].price;
+  return { perRun, perMonth: cfg.auto ? perRun * (Number(cfg.runsPerDay) || 1) * 30 : 0 };
+}
+
+/* ------------------------------ Runs ------------------------------ */
+
+/** Start a search on Apify. Returns { ok, id } or { ok: false, error }. */
+export async function startBotRun(bot, byId = null, { auto = false } = {}) {
+  const b = botOf(bot);
+  if (!b) return { ok: false, error: "Unknown bot." };
+  if (!hasToken()) return { ok: false, error: "Add APIFY_TOKEN in Vercel first." };
+  const cfg = await botConfig(bot);
+  if (cfg.migration) return { ok: false, error: MIGRATION };
+  const keywords = (cfg.keywords || [])
+    .map((k) => String(k).trim())
+    .filter(Boolean)
+    .slice(0, 20);
+  if (!keywords.length) return { ok: false, error: "Add at least one keyword." };
+  const { data: running } = await db().from("lead_bot_runs").select("id").eq("bot", bot).eq("status", "running").limit(1);
+  if (running?.length) return { ok: false, error: "A search is already running — wait for it to finish." };
+  // Searching again soon after just reads (and pays for) the same posts
+  if (!auto) {
+    const { data: last } = await db().from("lead_bot_runs").select("created_at").eq("bot", bot).neq("status", "failed").order("created_at", { ascending: false }).limit(1);
+    const since = last?.[0] ? Date.now() - new Date(last[0].created_at).getTime() : Infinity;
+    if (since < GAP_HOURS * 3600e3) {
+      const m = Math.round(since / 60000);
+      const ago = m < 60 ? `${m} min` : `${Math.round(m / 60)}h`;
+      return { ok: false, error: `Already searched ${ago} ago — it'd read the same posts again. Try again in a few hours.` };
+    }
+  }
+  const maxPosts = Math.min(Math.max(Number(cfg.maxPosts) || b.defaults.maxPosts, 1), 100);
+  const input = b.input({ ...cfg, maxPosts }, keywords);
+  const cap = Math.min(Math.max(Number(cfg.cap) || 0.5, 0.05), 5);
+  // When the run ends Apify tells us, so the results show up at once (not at the next check)
+  const hook = Buffer.from(
+    JSON.stringify([{ eventTypes: ["ACTOR.RUN.SUCCEEDED", "ACTOR.RUN.FAILED", "ACTOR.RUN.TIMED_OUT", "ACTOR.RUN.ABORTED"], requestUrl: `${process.env.CRM_URL || "https://inloophub.com"}/api/cron/leadbots` }]),
+  ).toString("base64");
+  try {
+    const { data: run } = await apify(`/acts/${b.actor}/runs?maxTotalChargeUsd=${cap}&webhooks=${encodeURIComponent(hook)}`, { method: "POST", body: JSON.stringify(input) });
+    const { data, error } = await db()
+      .from("lead_bot_runs")
+      .insert({ bot, apify_run_id: run.id, dataset_id: run.defaultDatasetId, queries: keywords, auto, created_by: byId })
+      .select("id")
+      .single();
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, id: data.id };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+/** Who hears about new prospects: admin / ops and the sales heads. */
+export async function leadListeners() {
+  const [{ data: staff }, groups] = await Promise.all([db().from("members").select("id").in("role", ["admin", "ops"]).eq("active", true), listGroups()]);
+  const heads = groups.filter((g) => g.kind === "sales").flatMap(headIdsOf);
+  return [...new Set([...(staff || []).map((m) => m.id), ...heads])];
+}
+
+/** Collect finished runs of every bot: keep the posts that ask for an agency, skip ones we already have. Safe to call often. */
+export async function syncBotRuns() {
+  if (!hasToken()) return { synced: 0 };
+  const { data: runs, error } = await db().from("lead_bot_runs").select("id, bot, apify_run_id, dataset_id, created_at").in("bot", Object.keys(BOTS)).eq("status", "running");
+  if (error || !runs?.length) return { synced: 0 };
+  let added = 0;
+  for (const r of runs) {
+    const b = botOf(r.bot);
+    try {
+      const { data: run } = await apify(`/actor-runs/${r.apify_run_id}`);
+      if (["READY", "RUNNING"].includes(run.status)) {
+        // Over an hour and still going: give up on it
+        if (Date.now() - new Date(r.created_at).getTime() < 3600e3) continue;
+      }
+      const items = ["SUCCEEDED", "TIMED-OUT", "ABORTED"].includes(run.status) ? await apify(`/datasets/${r.dataset_id || run.defaultDatasetId}/items?clean=true&format=json&limit=3000`) : [];
+      const list = Array.isArray(items) ? items : [];
+      const found = b.countable(list);
+      const keep = b.pick(list, r.id).filter((p) => p.external_id);
+      let fresh = [];
+      if (keep.length) {
+        const { data } = await db().from("prospects").upsert(keep, { onConflict: "bot,external_id", ignoreDuplicates: true }).select("id, name");
+        fresh = data || [];
+      }
+      added += fresh.length;
+      const ok = run.status === "SUCCEEDED" || found > 0;
+      const cost = Number(run.usageTotalUsd) || found * b.price;
+      // Only the first caller (cron, webhook or the page) records it
+      const { data: claimed } = await db()
+        .from("lead_bot_runs")
+        .update({
+          status: ok ? "done" : "failed",
+          found,
+          added: fresh.length,
+          cost_usd: cost,
+          error: ok ? null : `Apify run ${String(run.status).toLowerCase()}`,
+          finished_at: new Date().toISOString(),
+        })
+        .eq("id", r.id)
+        .eq("status", "running")
+        .select("id");
+      if (fresh.length && claimed?.length) {
+        await pushTo(await leadListeners(), {
+          title: `${b.emoji} ${fresh.length} new ${b.label} ${fresh.length === 1 ? "lead" : "leads"}`,
+          body: `${fresh
+            .slice(0, 3)
+            .map((p) => p.name)
+            .join(", ")}${fresh.length > 3 ? ` +${fresh.length - 3} more` : ""} — asking for an agency on ${b.label}.`,
+          url: b.path,
+          tag: `${r.bot}-${r.id}`,
+        });
+      }
+    } catch (e) {
+      await db()
+        .from("lead_bot_runs")
+        .update({ status: "failed", error: String(e.message).slice(0, 300), finished_at: new Date().toISOString() })
+        .eq("id", r.id)
+        .eq("status", "running");
+    }
+  }
+  return { synced: runs.length, added };
+}
+
+/** Cron: collect results, and start each bot's scheduled run when it's on and its last run is old enough. */
+export async function leadBotsCron() {
+  const synced = await syncBotRuns().catch((e) => ({ error: e.message }));
+  const started = {};
+  if (!hasToken()) return { leadBots: synced };
+  for (const bot of Object.keys(BOTS)) {
+    const cfg = await botConfig(bot);
+    if (!cfg.auto || cfg.migration) continue;
+    const every = 24 / Math.min(Math.max(Number(cfg.runsPerDay) || 1, 1), 3);
+    const { data: last } = await db().from("lead_bot_runs").select("created_at").eq("bot", bot).order("created_at", { ascending: false }).limit(1);
+    if (last?.[0] && Date.now() - new Date(last[0].created_at).getTime() < (every - 1.5) * 3600e3) continue;
+    started[bot] = await startBotRun(bot, null, { auto: true });
+  }
+  return { leadBots: { ...synced, started } };
+}
+
+/** Apify's spend this month vs the plan's limit: { used, limit } or null. */
+export async function apifyUsage() {
+  if (!hasToken()) return null;
+  try {
+    const { data } = await apify("/users/me/limits");
+    return { used: Number(data?.current?.monthlyUsageUsd) || 0, limit: Number(data?.limits?.maxMonthlyUsageUsd) || 0 };
+  } catch {
+    return null;
+  }
+}
+
+/** Page data: { runs, prospects, counts } */
+export async function botPage(bot, show = "new") {
+  const [{ data: runs, error }, { data: prospects }, ...counts] = await Promise.all([
+    db()
+      .from("lead_bot_runs")
+      .select("id, status, queries, found, added, cost_usd, error, auto, created_at, finished_at, by:members!lead_bot_runs_created_by_fkey(name)")
+      .eq("bot", bot)
+      .order("created_at", { ascending: false })
+      .limit(10),
+    db()
+      .from("prospects")
+      .select("id, bot, name, headline, profile_url, post_url, post_text, posted_at, likes, comments, status, lead_id, created_at")
+      .eq("bot", bot)
+      .eq("status", show)
+      .order("posted_at", { ascending: false, nullsFirst: false })
+      .limit(200),
+    ...["new", "lead", "skipped"].map((s) => db().from("prospects").select("id", { count: "exact", head: true }).eq("bot", bot).eq("status", s)),
+  ]);
+  if (error) return { migration: true, runs: [], prospects: [], counts: {} };
+  return { runs: runs || [], prospects: prospects || [], counts: { new: counts[0].count || 0, lead: counts[1].count || 0, skipped: counts[2].count || 0 } };
+}

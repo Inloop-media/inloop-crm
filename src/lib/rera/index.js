@@ -6,7 +6,7 @@ import "server-only";
 // In India a project can't be advertised before RERA registration — so this is the week its marketing starts.
 import { db } from "@/lib/supabase/server";
 import { pushTo } from "@/lib/push";
-import { leadListeners } from "@/lib/linkedinBot";
+import { leadListeners } from "@/lib/leadBots";
 import { BIG_BUILDERS, GOVT, faridabadNew, gurugramNew, hrDetail, typeFromName, upDetail, upNew } from "@/lib/rera/scrape";
 
 export const CITIES = ["Noida", "Ghaziabad", "Gurugram", "Faridabad"];
