@@ -254,12 +254,15 @@ export function RawToggle({ value, onChange, kind, who = "", brandId = "" }) {
               ))}
             </div>
           </div>
+          <label className="-mb-1 text-[12px] font-medium text-muted">
+            What to shoot <span className="text-rose-400">*</span>
+          </label>
           <textarea
             className="field resize-y"
             rows={3}
             value={value.brief}
             onChange={(e) => set("brief", e.target.value)}
-            placeholder={value.what === "footage" ? "What to shoot — e.g. 3 product clips in motion, vertical 9:16…" : "What to shoot — e.g. front + side of the pack on white, 4–5 lifestyle shots…"}
+            placeholder={value.what === "footage" ? "e.g. 3 product clips in motion, vertical 9:16…" : "e.g. front + side of the pack on white, 4–5 lifestyle shots…"}
           />
           {brandId && (
             <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">

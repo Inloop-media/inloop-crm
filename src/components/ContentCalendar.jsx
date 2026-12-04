@@ -476,7 +476,13 @@ function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete 
                   >
                     <Icon name="tasks" size={13} /> {given && !pending ? "Assigned" : uploading || (pending ? "Assigning…" : raw ? "Assign + ask Production" : "Assign as task")}
                   </button>
-                  <p className="text-[11px] text-muted">The whole brief (direction, copy, references) and the notes go into the task.</p>
+                  {!given && !pending && (!who || (raw && (!raw.assignee_id || !raw.brief.trim()))) ? (
+                    <p className="text-[11.5px] font-medium text-rose-400">
+                      {!who ? "Pick who makes it (at the top) to assign." : !raw.assignee_id ? "Pick who from Production shoots it." : "Write “What to shoot” for Production to assign."}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-muted">The whole brief (direction, copy, references) and the notes go into the task.</p>
+                  )}
                 </div>
               ) : (
                 <p className="text-xs text-muted">Not assigned yet — the CBOs assign it to a designer or editor.</p>
