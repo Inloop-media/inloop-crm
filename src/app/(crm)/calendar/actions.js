@@ -12,7 +12,10 @@ import { createTask } from "@/app/(crm)/tasks/actions";
 import { PLAN_KINDS, TASK_KINDS, platformValue } from "@/lib/constants";
 import { canDeleteCalendar, canEditCalendar, canLockCalendar, canSetPlan, canAssignTasks } from "@/lib/permissions";
 import { syncPosting } from "@/lib/posting";
-import { calendarLock, monthStart, shiftMonth, validMonth } from "@/lib/calendar";
+import { calendarLock, monthLabel, monthStart, shiftMonth, validMonth } from "@/lib/calendar";
+import { calendarReviewers, monthReview, reviewBlock } from "@/lib/calendarReview";
+import { DATE_KINDS } from "@/lib/brandDates";
+import { pushTo } from "@/lib/push";
 
 const str = (v, max = 4000) =>
   String(v ?? "")
@@ -305,6 +308,9 @@ export async function assignCalendarItem(id, { assignee_id, due_at, brief, refer
   const item = await loadItem(id);
   if (!item) return { ok: false, error: "Not found." };
   if (item.task_id) return { ok: false, error: "This one already has a task." };
+  // The month's calendar has to be approved first (admins can still assign)
+  const blocked = await reviewBlock(me, item.brand_id, String(item.publish_on).slice(0, 7));
+  if (blocked) return { ok: false, error: blocked };
   // What was typed while assigning comes first, then everything planned on the calendar
   const typed = (Array.isArray(references) ? references : []).map((r) => str(r, 500)).filter(Boolean).slice(0, 20);
   const text = [str(brief, 4000), ...calendarBlocks(item, typed)].filter(Boolean).join("\n\n");
@@ -479,4 +485,96 @@ export async function pickCalendar(brandId, assigneeId = "") {
   }
   revalidatePath("/");
   return { ok: true, mine: !to };
+}
+
+/* ---------------------------- Monthly review (migration 044) ---------------------------- */
+
+const NEED_044 = "Calendar review needs migration 044 — ask the admin to run it in Supabase.";
+const isMonth = (m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m || ""));
+
+/** Strategist: send this brand's month to a reviewer (e.g. the creative strategists' team lead). */
+export async function sendCalendarForReview(brandId, month, reviewerId) {
+  const me = await requireMember();
+  if (!canEditCalendar(me)) return { ok: false, error: "Only the people who plan the calendar can send it for review." };
+  if (!isUuid(brandId) || !isMonth(month)) return { ok: false, error: "Invalid request." };
+  const reviewers = await calendarReviewers();
+  const reviewer = reviewers.find((r) => r.id === reviewerId);
+  if (!reviewer) return { ok: false, error: "Pick who reviews it." };
+  const { count } = await db().from("calendar_items").select("id", { count: "exact", head: true }).eq("brand_id", brandId).gte("publish_on", monthStart(month)).lt("publish_on", monthStart(shiftMonth(month, 1)));
+  if (!count) return { ok: false, error: "Add the month's posts first — the calendar is empty." };
+  const now = new Date().toISOString();
+  const { error } = await db()
+    .from("calendar_months")
+    .upsert({ brand_id: brandId, month, status: "in_review", submitted_by: me.id, submitted_at: now, reviewer_id: reviewer.id, reviewed_by: null, reviewed_at: null, note: "", updated_at: now }, { onConflict: "brand_id,month" });
+  if (error) return { ok: false, error: /calendar_months/.test(error.message) ? NEED_044 : error.message };
+  const brand = await getBrand(brandId);
+  if (reviewer.id !== me.id)
+    after(() =>
+      pushTo([reviewer.id], {
+        title: `📅 ${me.name} sent a calendar for review`,
+        body: `${brand?.name || "A brand"} · ${monthLabel(month)} · ${count} posts`,
+        url: `/calendar?brand=${brandId}&month=${month}`,
+        tag: `cal-review-${brandId}-${month}`,
+      })
+    );
+  refresh(brandId);
+  return { ok: true };
+}
+
+/** Reviewer (the one picked, or an admin): approve the month, or ask for changes with a note. */
+export async function reviewCalendarMonth(brandId, month, decision, note = "") {
+  const me = await requireMember();
+  if (!isUuid(brandId) || !isMonth(month) || !["approved", "changes"].includes(decision)) return { ok: false, error: "Invalid request." };
+  const r = await monthReview(brandId, month);
+  if (!r.ready) return { ok: false, error: NEED_044 };
+  if (r.status !== "in_review") return { ok: false, error: "This month isn't waiting for review." };
+  if (r.reviewer?.id !== me.id && me.role !== "admin") return { ok: false, error: `Only ${r.reviewer?.name || "the reviewer"} or an admin can review this calendar.` };
+  const text = str(note, 2000);
+  if (decision === "changes" && !text) return { ok: false, error: "Write what needs to change." };
+  const now = new Date().toISOString();
+  const { error } = await db()
+    .from("calendar_months")
+    .update({ status: decision, reviewed_by: me.id, reviewed_at: now, note: text, updated_at: now })
+    .eq("brand_id", brandId)
+    .eq("month", month);
+  if (error) return { ok: false, error: error.message };
+  const brand = await getBrand(brandId);
+  const to = r.submitter?.id && r.submitter.id !== me.id ? [r.submitter.id] : [];
+  after(() =>
+    pushTo(to, {
+      title: decision === "approved" ? `✅ ${me.name} approved the calendar` : `✏️ ${me.name} asked for changes`,
+      body: `${brand?.name || "A brand"} · ${monthLabel(month)}${text ? ` — ${text}` : ""}`.slice(0, 140),
+      url: `/calendar?brand=${brandId}&month=${month}`,
+      tag: `cal-review-${brandId}-${month}`,
+    })
+  );
+  refresh(brandId);
+  return { ok: true };
+}
+
+/* ---------------------------- Brand important dates (migration 044) ---------------------------- */
+
+export async function addBrandDate(brandId, input = {}) {
+  const me = await requireMember();
+  if (!canEditCalendar(me)) return { ok: false, error: "Only the people who plan the calendar can add dates." };
+  if (!isUuid(brandId)) return { ok: false, error: "Brand not found." };
+  const title = str(input.title, 120);
+  if (!isDay(input.date)) return { ok: false, error: "Pick the date." };
+  if (!title) return { ok: false, error: "Write what the date is (e.g. Diwali, store launch)." };
+  const kind = DATE_KINDS.some((k) => k.id === input.kind) ? input.kind : "other";
+  const { error } = await db()
+    .from("brand_dates")
+    .insert({ brand_id: brandId, date: input.date, title, kind, yearly: Boolean(input.yearly), note: str(input.note, 500), created_by: me.id });
+  if (error) return { ok: false, error: /brand_dates/.test(error.message) ? "Important dates need migration 044 — ask the admin to run it in Supabase." : error.message };
+  refresh(brandId);
+  return { ok: true };
+}
+
+export async function deleteBrandDate(id) {
+  const me = await requireMember();
+  if (!canEditCalendar(me)) return { ok: false, error: "Only the people who plan the calendar can remove dates." };
+  if (!isUuid(id)) return { ok: false, error: "Not found." };
+  const { data } = await db().from("brand_dates").delete().eq("id", id).select("brand_id").maybeSingle();
+  if (data) refresh(data.brand_id);
+  return { ok: true };
 }

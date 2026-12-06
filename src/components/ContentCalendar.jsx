@@ -18,6 +18,10 @@ import PostKit from "@/components/PostKit";
 import { requestRaw } from "@/app/(crm)/tasks/actions";
 import { assignCalendarItem, clearCalendarMonth, deleteCalendarItem, moveCalendarItem, saveCalendarItem, saveCalendarNotes, savePlan, setCalendarLock } from "@/app/(crm)/calendar/actions";
 import WorkBar from "@/components/WorkBar";
+import CalendarReview from "@/components/CalendarReview";
+import BrandDates from "@/components/BrandDates";
+import DownloadMonth from "@/components/DownloadMonth";
+import { dateKind, datesByDay } from "@/lib/brandDates";
 import { Avatar } from "@/components/ui";
 import { bucketOf, countBuckets } from "@/lib/workStatus";
 import { CALENDAR_FIELDS, CALENDAR_TYPES, PLAN_KINDS, PLATFORMS, TASK_KINDS, TASK_STATUSES, kindPlural, platformLabel, platformList, taskKindLabel } from "@/lib/constants";
@@ -189,7 +193,7 @@ function PlanCard({ brandId, month, monthName, plan, progress, canPlan }) {
 
 /* ------------------------------ Item drawer ------------------------------ */
 
-function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete = false, onClose }) {
+function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete = false, assignBlock = "", onClose }) {
   const { pending, error, run } = useRun();
   const isNew = !item.id;
   const [f, setF] = useState({
@@ -455,7 +459,7 @@ function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete 
                   </div>
                   <button
                     type="button"
-                    disabled={!who || pending || given || (raw && (!raw.assignee_id || !raw.brief.trim()))}
+                    disabled={!who || pending || given || Boolean(assignBlock) || (raw && (!raw.assignee_id || !raw.brief.trim()))}
                     onClick={() =>
                       run(async () => {
                         // Notes typed but not saved yet go along with the task
@@ -476,9 +480,9 @@ function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete 
                   >
                     <Icon name="tasks" size={13} /> {given && !pending ? "Assigned" : uploading || (pending ? "Assigning…" : raw ? "Assign + ask Production" : "Assign as task")}
                   </button>
-                  {!given && !pending && (!who || (raw && (!raw.assignee_id || !raw.brief.trim()))) ? (
+                  {!given && !pending && (assignBlock || !who || (raw && (!raw.assignee_id || !raw.brief.trim()))) ? (
                     <p className="text-[11.5px] font-medium text-rose-400">
-                      {!who ? "Pick who makes it (at the top) to assign." : !raw.assignee_id ? "Pick who from Production shoots it." : "Write “What to shoot” for Production to assign."}
+                      {assignBlock ? assignBlock : !who ? "Pick who makes it (at the top) to assign." : !raw.assignee_id ? "Pick who from Production shoots it." : "Write “What to shoot” for Production to assign."}
                     </p>
                   ) : (
                     <p className="text-[11px] text-muted">The whole brief (direction, copy, references) and the notes go into the task.</p>
@@ -789,7 +793,27 @@ export function WorkStatus({ items, monthName, onOpen }) {
   );
 }
 
-export default function ContentCalendar({ brand, month, monthName, items: initial, plan, progress, people = [], canEdit: mayEdit, canAssign, canPlan, lock = { locked: false, ready: false }, canLock = false, canDelete = false }) {
+export default function ContentCalendar({
+  brand,
+  month,
+  monthName,
+  items: initial,
+  plan,
+  progress,
+  people = [],
+  canEdit: mayEdit,
+  canAssign,
+  canPlan,
+  lock = { locked: false, ready: false },
+  canLock = false,
+  canDelete = false,
+  review = null,
+  reviewers = [],
+  assignBlock = "",
+  dates = null,
+  meId = "",
+  isAdmin = false,
+}) {
   // A locked calendar can't be changed by anyone (assigning and marking posted still work)
   const canEdit = mayEdit && !lock.locked;
   const router = useRouter();
@@ -829,11 +853,13 @@ export default function ContentCalendar({ brand, month, monthName, items: initia
   };
 
   const add = (day) => canEdit && setOpen({ publish_on: day });
-  const agenda = Object.keys(byDay).sort();
+  const keyDays = useMemo(() => datesByDay(dates || [], month), [dates, month]);
+  const agenda = [...new Set([...Object.keys(byDay), ...Object.keys(keyDays)])].sort();
 
   return (
     <div className="flex flex-col gap-4">
       <LockBar brandId={brand.id} lock={lock} canLock={canLock} />
+      <CalendarReview key={`${brand.id}-${month}-${review?.status || ""}`} brandId={brand.id} month={month} monthName={monthName} review={review} reviewers={reviewers} meId={meId} isAdmin={isAdmin} canEdit={mayEdit} count={items.length} />
       <PlanCard key={`${brand.id}-${month}-${plan?.updated_at || ""}`} brandId={brand.id} month={month} monthName={monthName} plan={plan} progress={progress} canPlan={canPlan} />
       <WorkStatus items={items} monthName={monthName} onOpen={setOpen} />
 
@@ -857,6 +883,8 @@ export default function ContentCalendar({ brand, month, monthName, items: initia
               </button>
             ))}
           </nav>
+          {dates && <BrandDates brandId={brand.id} brandName={brand.name} dates={dates} canEdit={mayEdit} defaultDate={`${month}-01`} />}
+          <DownloadMonth brandId={brand.id} month={month} />
           {canEdit && canDelete && items.length > 0 && <ClearMonth brandId={brand.id} month={month} monthName={monthName} count={items.length} />}
           {canEdit && <CalendarImport canDrop={!open} brand={brand} month={month} monthName={monthName} />}
           {canEdit && (
@@ -884,6 +912,18 @@ export default function ContentCalendar({ brand, month, monthName, items: initia
               onDropDay={canEdit ? drop : undefined}
               renderDay={(day, list, { inMonth }) => (
                 <div className={`flex min-h-[78px] flex-col gap-1 rounded-lg transition ${over === day ? "bg-brand/10 ring-1 ring-brand/40" : ""}`}>
+                  {inMonth &&
+                    (keyDays[day] || []).map((d) => (
+                      <span
+                        key={d.id}
+                        title={[d.title, dateKind(d.kind).label, d.note].filter(Boolean).join(" · ")}
+                        className="flex items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[10.5px] font-medium"
+                        style={{ background: `color-mix(in srgb, ${dateKind(d.kind).color} 16%, transparent)`, color: dateKind(d.kind).color }}
+                      >
+                        <Icon name="pin" size={10} className="shrink-0" />
+                        <span className="truncate">{d.title}</span>
+                      </span>
+                    ))}
                   {list.map((i) => (
                     <Chip key={i.id} i={i} onOpen={setOpen} draggable={canEdit} />
                   ))}
@@ -902,7 +942,13 @@ export default function ContentCalendar({ brand, month, monthName, items: initia
               <li key={day} className="flex gap-4 px-1 py-3">
                 <div className={`w-16 shrink-0 pt-1 text-xs ${day === todayKey() ? "font-semibold text-brand" : "text-muted"}`}>{fmtKey(day)}</div>
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  {byDay[day].map((i) => {
+                  {(keyDays[day] || []).map((d) => (
+                    <span key={d.id} className="flex items-center gap-1.5 px-3 text-xs font-medium" style={{ color: dateKind(d.kind).color }}>
+                      <Icon name="pin" size={11} /> {d.title}
+                      <span className="font-normal text-muted">· {dateKind(d.kind).label}</span>
+                    </span>
+                  ))}
+                  {(byDay[day] || []).map((i) => {
                     const st = itemState(i);
                     return (
                       <button key={i.id} onClick={() => setOpen(i)} className="flex items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-panel-2">
@@ -930,7 +976,7 @@ export default function ContentCalendar({ brand, month, monthName, items: initia
         )}
       </section>
 
-      {open && <Drawer key={open.id || open.publish_on} item={open} brandId={brand.id} people={people} canEdit={canEdit} canNote={mayEdit || canAssign} canAssign={canAssign} canDelete={canEdit && canDelete} onClose={() => setOpen(null)} />}
+      {open && <Drawer key={open.id || open.publish_on} item={open} brandId={brand.id} people={people} canEdit={canEdit} canNote={mayEdit || canAssign} canAssign={canAssign} canDelete={canEdit && canDelete} assignBlock={assignBlock} onClose={() => setOpen(null)} />}
     </div>
   );
 }

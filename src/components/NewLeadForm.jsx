@@ -5,7 +5,8 @@ import { useActionState, useState } from "react";
 import Icon from "@/components/Icon";
 import { BrandMark, Avatar } from "@/components/ui";
 import { createLead } from "@/app/(crm)/actions";
-import { BUDGETS, SERVICES } from "@/lib/constants";
+import { BUDGETS } from "@/lib/constants";
+import ServiceChips from "@/components/ServiceChips";
 import { LEAD_SOURCES as SOURCES } from "@/lib/leadShare";
 
 function Field({ id, label, children, className = "" }) {
@@ -94,14 +95,10 @@ export default function NewLeadForm({ members }) {
         <section className="rise rise-2 card p-5 sm:p-6">
           <CardTitle icon="brief">Project</CardTitle>
           <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
-            <Field id="service" label="Service interest">
-              <select id="service" name="service" className="field" value={f.service} onChange={set("service")}>
-                <option value="">—</option>
-                {SERVICES.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </Field>
+            <div className="sm:col-span-2">
+              <span className="mb-1.5 block text-[12px] font-medium text-muted">Services interested in</span>
+              <ServiceChips name="service" value={f.service} onChange={(service) => setF((v) => ({ ...v, service }))} />
+            </div>
             <Field id="assigned_to" label="Assign to">
               <select id="assigned_to" name="assigned_to" className="field" value={f.assigned_to} onChange={set("assigned_to")}>
                 <option value="">Unassigned</option>

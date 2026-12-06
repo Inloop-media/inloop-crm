@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import Icon from "@/components/Icon";
-import { STATUS_NAMES } from "@/lib/constants";
+import { SERVICES, STATUS_NAMES } from "@/lib/constants";
 
 export default function LeadsToolbar({ members, showOwner, statuses = STATUS_NAMES }) {
   const router = useRouter();
@@ -41,6 +41,13 @@ export default function LeadsToolbar({ members, showOwner, statuses = STATUS_NAM
           ))}
         </select>
       )}
+
+      <select value={params.get("service") || ""} onChange={(e) => go("service", e.target.value)} className="field w-auto rounded-full border-transparent py-2.5 shadow-[var(--card-shadow)]">
+        <option value="">All services</option>
+        {SERVICES.filter((s) => !s.startsWith("Not sure")).map((s) => (
+          <option key={s}>{s}</option>
+        ))}
+      </select>
 
       {view === "list" && (
         <select value={params.get("status") || ""} onChange={(e) => go("status", e.target.value)} className="field w-auto rounded-full border-transparent py-2.5 shadow-[var(--card-shadow)]">

@@ -95,6 +95,12 @@ export const describe = (e) => {
           Client needs: <span className="text-ink">{(e.data?.needs || []).join(", ") || "none"}</span>
         </>
       );
+    case "services":
+      return (
+        <>
+          Services: <span className="text-ink">{(e.data?.services || []).join(", ") || "none"}</span>
+        </>
+      );
     case "brand_deleted":
       return <span className="text-rose-400">Brand {e.data?.brand} was deleted</span>;
     default:

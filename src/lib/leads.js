@@ -18,7 +18,7 @@ const CARD_FIELDS =
 const clean = (q) => String(q || "").replace(/[%*,()\\:]/g, " ").trim().slice(0, 80);
 
 /** Leads this member may see, newest first. */
-export async function listLeads(me, { q, owner, status } = {}) {
+export async function listLeads(me, { q, owner, status, service } = {}) {
   let query = db().from("leads").select(CARD_FIELDS).order("created_at", { ascending: false }).limit(1000);
 
   if (!canSeeAllLeads(me)) {
@@ -29,6 +29,9 @@ export async function listLeads(me, { q, owner, status } = {}) {
   else if (owner) query = query.eq("assigned_to", owner);
 
   if (status) query = query.eq("status", status);
+  // A lead can want several services ("A, B"): match any of them
+  const sv = clean(service);
+  if (sv) query = query.ilike("service", `%${sv.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
 
   const s = clean(q);
   if (s) {

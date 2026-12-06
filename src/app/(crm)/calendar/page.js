@@ -9,6 +9,8 @@ import { requireMember } from "@/lib/auth";
 import { listBrands } from "@/lib/brands";
 import { listMakers } from "@/lib/tasks";
 import { calendarLock, calendarLocks, loadItems, loadPlans, monthLabel, planProgress, shiftMonth, validMonth } from "@/lib/calendar";
+import { brandDates, calendarReviewers, monthReview, monthReviews, reviewBlock } from "@/lib/calendarReview";
+import { ReviewPill } from "@/components/CalendarReview";
 import { canAssignTasks, canEditCalendar, canSeeBrands, canSeeCalendar, canLockCalendar, canDeleteCalendar, canSetPlan } from "@/lib/permissions";
 
 export const metadata = { title: "Content calendar" };
@@ -41,12 +43,17 @@ export default async function CalendarPage({ searchParams }) {
   const brand = brands.find((b) => b.id === sp.brand) || null;
   const view = !brand && sp.view === "plans" ? "plans" : "";
   const ids = brand ? [brand.id] : brands.map((b) => b.id);
-  const [items, plans, people, lock, locks] = await Promise.all([
+  const [items, plans, people, lock, locks, review, reviewers, dates, assignBlock, reviews] = await Promise.all([
     loadItems(ids, month),
     loadPlans(ids, month),
     brand && canAssignTasks(me) ? listMakers(me) : [],
     brand ? calendarLock(brand.id) : null,
     view === "plans" ? calendarLocks(ids) : {},
+    brand ? monthReview(brand.id, month) : null,
+    brand && canEditCalendar(me) ? calendarReviewers() : [],
+    brand ? brandDates(brand.id) : null,
+    brand && canAssignTasks(me) ? reviewBlock(me, brand.id, month) : "",
+    view === "plans" ? monthReviews(ids, month) : {},
   ]);
 
   return (
@@ -63,6 +70,7 @@ export default async function CalendarPage({ searchParams }) {
           <div className="flex items-center gap-3">
             {brand && <Avatar name={brand.name} size={40} />}
             <h1 className="text-[30px] font-medium leading-tight tracking-[-0.02em] md:text-[36px]">{brand ? brand.name : "Content calendar"}</h1>
+            {review?.ready && !review.legacy && <ReviewPill status={review.status} />}
           </div>
           {!brand && <p className="mt-1 text-sm text-muted">{view ? "Each brand's monthly deliverables. Pick a brand to plan its posts." : "Every brand's posts in one calendar. Click a day to see what's going out."}</p>}
         </div>
@@ -109,10 +117,16 @@ export default async function CalendarPage({ searchParams }) {
             canPlan={canSetPlan(me)}
             lock={lock}
             canLock={canLockCalendar(me)}
-              canDelete={canDeleteCalendar(me)}
+            canDelete={canDeleteCalendar(me)}
+            review={review}
+            reviewers={reviewers}
+            assignBlock={assignBlock}
+            dates={dates}
+            meId={me.id}
+            isAdmin={me.role === "admin"}
           />
         ) : view === "plans" ? (
-          <PlansOverview brands={brands} plans={plans} items={items} month={month} locks={locks} />
+          <PlansOverview brands={brands} plans={plans} items={items} month={month} locks={locks} reviews={reviews} />
         ) : brands.length ? (
           <MasterCalendar month={month} brands={brands.map((b) => ({ id: b.id, name: b.name }))} items={items} />
         ) : (

@@ -16,10 +16,10 @@ const nowMs = () => Date.now();
 
 export default async function LeadsPage({ searchParams }) {
   const me = await requireMember(canSeeLeads);
-  const { view, q, owner, status } = await searchParams;
+  const { view, q, owner, status, service } = await searchParams;
   const isList = view === "list";
   const [leads, members] = await Promise.all([
-    listLeads(me, { q, owner, status: isList ? status : undefined }),
+    listLeads(me, { q, owner, service, status: isList ? status : undefined }),
     listMembers(),
   ]);
   const owners = Object.fromEntries(members.map((m) => [m.id, m.name]));
@@ -32,7 +32,7 @@ export default async function LeadsPage({ searchParams }) {
   const proposal = open.filter((l) => ["Proposal Meeting Scheduled", "Negotiation", "Waiting Client Decision"].includes(l.status));
   const won = leads.filter((l) => l.status === "Won");
   const viewHref = (v) => {
-    const params = new URLSearchParams(Object.entries({ q, owner, status: v === "list" ? status : undefined, view: v === "list" ? "list" : undefined }).filter(([, x]) => x));
+    const params = new URLSearchParams(Object.entries({ q, owner, service, status: v === "list" ? status : undefined, view: v === "list" ? "list" : undefined }).filter(([, x]) => x));
     return `/leads${params.size ? `?${params}` : ""}`;
   };
 

@@ -31,7 +31,9 @@ function LockMark({ lock, light = false }) {
 
 const share = (p) => (p.target ? Math.min(100, Math.round((p.planned / p.target) * 100)) : p.planned ? 100 : 0);
 
-function PlanCard({ b, plan, p, month, dark, lock }) {
+const REVIEW_NOTE = { in_review: "Waiting for review", changes: "Changes asked", approved: "Review approved" };
+
+function PlanCard({ b, plan, p, month, dark, lock, review }) {
   const pct = share(p);
   const muted = dark ? "text-white/60" : "text-muted";
   const note = !p.target ? "No targets set" : p.planned >= p.target ? "Fully planned" : p.planned ? `${p.target - p.planned} still to plan` : "Not started";
@@ -46,7 +48,10 @@ function PlanCard({ b, plan, p, month, dark, lock }) {
             </span>
           )}
           <div className="truncate text-[16px] font-medium tracking-[-0.01em]">{b.name}</div>
-          <div className={`text-[11.5px] ${!dark && p.target && !p.planned ? "text-brand" : muted}`}>{note}</div>
+          <div className={`text-[11.5px] ${!dark && p.target && !p.planned ? "text-brand" : muted}`}>
+            {note}
+            {REVIEW_NOTE[review] && <span className={review === "changes" ? "text-rose-400" : review === "in_review" ? "text-amber-400" : ""}> · {REVIEW_NOTE[review]}</span>}
+          </div>
         </div>
         <LockMark lock={lock} light={dark} />
         <Ring pct={pct} light={dark} />
@@ -89,7 +94,7 @@ function PlanCard({ b, plan, p, month, dark, lock }) {
   );
 }
 
-export default function PlansOverview({ brands, plans, items, month, locks = {} }) {
+export default function PlansOverview({ brands, plans, items, month, locks = {}, reviews = {} }) {
   if (!brands.length)
     return (
       <div className="card">
@@ -169,7 +174,7 @@ export default function PlansOverview({ brands, plans, items, month, locks = {} 
       {live.length > 0 && (
         <div className="grid items-stretch gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {live.map(({ b, plan, p }) => (
-            <PlanCard key={b.id} b={b} plan={plan} p={p} month={month} dark={b.id === lead} lock={locks[b.id]} />
+            <PlanCard key={b.id} b={b} plan={plan} p={p} month={month} dark={b.id === lead} lock={locks[b.id]} review={reviews[b.id]} />
           ))}
         </div>
       )}

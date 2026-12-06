@@ -4,6 +4,7 @@
 export const LEAD_SOURCES = ["manual", "call", "referral", "whatsapp", "instagram", "linkedin", "reddit", "meta_ads", "event"];
 
 const c = (v, max) => String(v ?? "").trim().slice(0, max);
+const joinList = (list) => [...new Set(list.map((x) => String(x || "").trim()).filter(Boolean))].join(", ");
 
 /** Clean lead fields. Older lead cards had a single `name`; it is split into first / last. */
 export function normalizeLead(l = {}) {
@@ -21,7 +22,7 @@ export function normalizeLead(l = {}) {
     email: c(l.email, 200),
     brand: c(l.brand, 200),
     location: c(l.location, 200),
-    service: c(l.service, 200),
+    service: c(Array.isArray(l.services) && l.services.length ? joinList(l.services) : l.service, 400),
     budget: c(l.budget, 100),
     source: LEAD_SOURCES.includes(l.source) ? l.source : "manual",
     details: c(l.details, Infinity),

@@ -15,6 +15,7 @@ import LeadContacts from "@/components/LeadContacts";
 import DeleteLead from "@/components/DeleteLead";
 import LeadDetails from "@/components/LeadDetails";
 import LeadNeeds from "@/components/LeadNeeds";
+import LeadServices from "@/components/LeadServices";
 import { requireMember } from "@/lib/auth";
 import { getLead, listAssignees, listGuests, listMembers, openLeadCounts } from "@/lib/leads";
 import {
@@ -140,8 +141,8 @@ export default async function LeadPage({ params }) {
         </div>
 
         <dl className="relative grid grid-cols-1 gap-2.5 px-6 pb-6 sm:grid-cols-2 sm:px-8 sm:pb-8 md:grid-cols-3">
-          <Detail label="Service" icon="sparkle">
-            {lead.service}
+          <Detail label="Services" icon="sparkle">
+            <LeadServices leadId={lead.id} service={lead.service} canEdit={canCreateLead(me) || lead.assigned_to === me.id} />
           </Detail>
           <Detail label="Budget" icon="rupee">
             {lead.budget}

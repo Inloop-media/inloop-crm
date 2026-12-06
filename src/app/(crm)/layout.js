@@ -15,6 +15,7 @@ import { unseenCelebrations } from "@/lib/brands";
 import { taskBadge } from "@/lib/tasks";
 import { getTheme } from "@/lib/theme";
 import { dmUnread } from "@/lib/dm";
+import { chatUnread } from "@/lib/teamChat";
 import { requirementCounts } from "@/lib/requirements";
 import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
@@ -81,7 +82,7 @@ export default async function CrmLayout({ children }) {
     ).catch(() => ({}));
     return Object.values(unread).reduce((n, c) => n + c, 0);
   };
-  const [tasksCount, feeds, dmCount, reqs, briefCount, brandMsgs, feedbackCount, theme, celebrations, announcements, leadCount] = await Promise.all([
+  const [tasksCount, feeds, dmCount, reqs, briefCount, brandMsgs, feedbackCount, theme, celebrations, announcements, leadCount, chatCount] = await Promise.all([
     taskBadge(me).catch(() => 0),
     listFeeds(me).catch(() => []),
     dmUnread(me.id).catch(() => 0),
@@ -93,6 +94,7 @@ export default async function CrmLayout({ children }) {
     unseenCelebrations(me).catch(() => []),
     unseenAnnouncements(me).catch(() => []),
     canSeeLeads(me) ? newLeadsBadge(me).catch(() => 0) : 0,
+    chatUnread(me).catch(() => 0),
   ]);
   // Sidebar groups: your work, sales, clients, admin
   const main = [{ href: "/", label: "Overview", icon: "home" }];
@@ -101,6 +103,7 @@ export default async function CrmLayout({ children }) {
   if (canSeeCalendar(me)) main.push({ href: "/calendar", label: "Content calendar", icon: "calendar" });
   if (canSeeLibrary(me)) main.push({ href: "/library", label: "Brand library", icon: "board" });
   main.push({ href: "/meetings", label: "Meetings", icon: "video" });
+  main.push({ href: "/chat", label: "Chat", icon: "chat", badge: chatCount, tag: "New" });
   main.push({ href: "/dm", label: "Direct messages", icon: "chat", badge: dmCount });
   main.push({ href: "/requirements", label: "Requirements", icon: "list", badge: reqs.badge });
   main.push({ href: "/announcements", label: "Announcements", icon: "speaker", badge: announcements.length });

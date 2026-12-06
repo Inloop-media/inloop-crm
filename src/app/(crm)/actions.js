@@ -24,7 +24,7 @@ import {
   canSetStatus,
   canSetNeeds,
 } from "@/lib/permissions";
-import { NEEDS, DISCOVERY_STATUS, GROUP_KINDS, MEETING_KINDS, MEETING_MINUTES, PROPOSAL_STATUS, ROLES, STATUS_NAMES, UPDATE_EVENTS } from "@/lib/constants";
+import { NEEDS, SERVICES, joinServices, splitServices, DISCOVERY_STATUS, GROUP_KINDS, MEETING_KINDS, MEETING_MINUTES, PROPOSAL_STATUS, ROLES, STATUS_NAMES, UPDATE_EVENTS } from "@/lib/constants";
 import { CalendarError, cancelEvent, createMeetEvent } from "@/lib/google";
 import { discoveryMessage, proposalMessage } from "@/lib/messages";
 import { announce } from "@/lib/updates";
@@ -262,7 +262,7 @@ export async function createLead(_prev, formData) {
     email: str(formData.get("email"), 200),
     brand: str(formData.get("brand"), 200),
     location: str(formData.get("location"), 200),
-    service: str(formData.get("service"), 200),
+    service: joinServices(formData.getAll("service").flatMap(splitServices)).slice(0, 400),
     budget: str(formData.get("budget"), 100),
     details: str(formData.get("details"), Infinity), // any length
     source: str(formData.get("source"), 60) || "manual",
@@ -752,6 +752,26 @@ export async function saveLeadDetails(id, details) {
   if (error) return { ok: false, error: error.message };
   await addEvents(id, me.id, [{ type: "details", data: {} }]);
   revalidatePath(`/leads/${id}`);
+  pingLive("leads");
+  return { ok: true };
+}
+
+/** The services a lead is interested in (several allowed): anyone who works the lead. Kept as "A, B" in `service`. */
+export async function setLeadServices(id, services) {
+  const me = await requireMember();
+  if (!isUuid(id)) return { ok: false, error: "Lead not found." };
+  const { data: lead } = await db().from("leads").select("id, assigned_to, service").eq("id", id).maybeSingle();
+  if (!lead || !canSeeLead(me, lead)) return { ok: false, error: "You can't edit this lead." };
+  // Known services, plus any older free-text one already on the lead
+  const allowed = new Set([...SERVICES, ...splitServices(lead.service)]);
+  const list = [...new Set((Array.isArray(services) ? services : []).map((s) => str(s, 120)).filter((s) => allowed.has(s)))];
+  const service = joinServices(list);
+  if (service === (lead.service || "")) return { ok: true };
+  const { error } = await db().from("leads").update({ service, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) return { ok: false, error: error.message };
+  await addEvents(id, me.id, [{ type: "services", data: { services: list } }]);
+  revalidatePath(`/leads/${id}`);
+  revalidatePath("/leads");
   pingLive("leads");
   return { ok: true };
 }

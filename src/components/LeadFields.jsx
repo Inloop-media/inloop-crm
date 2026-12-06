@@ -1,7 +1,8 @@
 "use client";
 // The lead fields exactly as on the New lead form, controlled: used when a sales executive shares a lead
 // in a direct message and when the sales head checks it before publishing.
-import { BUDGETS, SERVICES } from "@/lib/constants";
+import { BUDGETS } from "@/lib/constants";
+import ServiceChips from "@/components/ServiceChips";
 import { LEAD_SOURCES } from "@/lib/leadShare";
 
 export default function LeadFields({ value, onChange, autoFocus = false }) {
@@ -22,13 +23,9 @@ export default function LeadFields({ value, onChange, autoFocus = false }) {
       {input("brand", "Brand name")}
       {input("location", "Location")}
       <div className="mt-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted sm:col-span-2">Project</div>
-      <div>
-        <label className="label" htmlFor="lf-service">Service interest</label>
-        <select id="lf-service" className="field" value={value.service || ""} onChange={set("service")}>
-          <option value="">—</option>
-          {value.service && !SERVICES.includes(value.service) && <option>{value.service}</option>}
-          {SERVICES.map((s) => <option key={s}>{s}</option>)}
-        </select>
+      <div className="sm:col-span-2">
+        <span className="label">Services interested in</span>
+        <ServiceChips value={value.service || ""} onChange={(service) => onChange({ ...value, service })} />
       </div>
       <div>
         <label className="label" htmlFor="lf-budget">Estimated budget</label>

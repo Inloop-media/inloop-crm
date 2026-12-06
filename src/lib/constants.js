@@ -97,6 +97,14 @@ export const SERVICES = [
   "Not sure / open to recommendation",
 ];
 
+/** A lead can want several services: kept in `leads.service` as "A, B" (leads.services mirrors it as a list). */
+export const splitServices = (s) =>
+  String(s || "")
+    .split(/\s*,\s*/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+export const joinServices = (list) => [...new Set((list || []).map((x) => String(x || "").trim()).filter(Boolean))].join(", ");
+
 /** What a client can need (picked on the lead before it's Won). */
 export const NEEDS = SERVICES.filter((s) => !s.startsWith("Not sure"));
 /** The needs that come with a content calendar. */
