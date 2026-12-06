@@ -115,7 +115,7 @@ export default async function CrmLayout({ children }) {
     clients.push({ href: "/messages", label: "Messages", icon: "chat", badge: brandMsgs });
   }
   // Bots run on their own, apart from the lead flow
-  const bots = canUseBots(me) ? [{ href: "/bots", label: "CRL bot", icon: "sparkle" }] : [];
+  const bots = canUseBots(me) ? [{ href: "/bots", label: "CRL bot", icon: "sparkle" }, { href: "/bots/proposal", label: "Proposal bot", icon: "brief" }] : [];
   if (canUseLeadBots(me)) bots.push({ href: "/bots/linkedin", label: "LinkedIn leads", icon: "leads" }, { href: "/bots/reddit", label: "Reddit leads", icon: "chat" }, { href: "/bots/meta-ads", label: "Meta ads leads", icon: "sparkle" }, { href: "/bots/real-estate", label: "Real estate leads", icon: "brand" });
   const admin = [];
   if (feeds.length) admin.push({ href: "/updates", label: "Updates", icon: "slack", badge: feeds.reduce((n, g) => n + g.unread, 0) });
