@@ -191,8 +191,27 @@ export async function browse(me) {
 }
 
 /** People I can start a DM with (same rule as direct messages). */
+/** Everyone active at Inloop can be messaged. Your manager, team and leads come first, then everyone else A–Z. */
+async function chatContacts(me) {
+  const [close, { data: people }, gm] = await Promise.all([
+    dmContacts(me),
+    db().from("members").select("id, name, role").eq("active", true).order("name"),
+    db().from("group_members").select("member_id, group:groups(name)"),
+  ]);
+  const groupsOf = {};
+  for (const r of gm.error ? [] : gm.data || []) if (r.group?.name) (groupsOf[r.member_id] ||= []).push(r.group.name);
+  const out = close.map((c) => ({ id: c.id, name: c.name, label: c.label }));
+  const seen = new Set([me.id, ...out.map((c) => c.id)]);
+  for (const p of people || []) {
+    if (seen.has(p.id)) continue;
+    const label = p.role === "admin" ? "Admin" : p.role === "ops" ? "Ops" : (groupsOf[p.id] || []).join(", ") || "Team";
+    out.push({ id: p.id, name: p.name, label });
+  }
+  return out;
+}
+
 export async function dmPeople(me) {
-  return (await dmContacts(me)).map((c) => ({ id: c.id, name: c.name, label: c.label }));
+  return chatContacts(me);
 }
 
 // ── Reading ───────────────────────────────────────────────────────────────────────────────────
@@ -653,9 +672,9 @@ export async function openDm(me, otherIds) {
   const ids = [...new Set((Array.isArray(otherIds) ? otherIds : [otherIds]).filter((id) => isUuid(id) && id !== me.id))];
   if (!ids.length) return { ok: false, error: "Pick someone." };
   if (ids.length > 8) return { ok: false, error: "Group messages are for up to 9 people — make a channel instead." };
-  const allowed = new Set((await dmContacts(me)).map((c) => c.id));
+  const allowed = new Set((await chatContacts(me)).map((c) => c.id));
   const blocked = ids.find((id) => !allowed.has(id));
-  if (blocked) return { ok: false, error: "You can message your manager, your team and the other managers. Ask an admin to add you to a channel instead." };
+  if (blocked) return { ok: false, error: "That person isn't active on LOOP any more." };
   if (ids.length === 1) {
     const key = [me.id, ids[0]].sort().join("_");
     const { data: found, error } = await db().from("chat_channels").select("id").eq("dm_key", key).maybeSingle();
