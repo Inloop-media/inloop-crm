@@ -14,7 +14,6 @@ import { unreadCounts } from "@/lib/chat";
 import { unseenCelebrations } from "@/lib/brands";
 import { taskBadge } from "@/lib/tasks";
 import { getTheme } from "@/lib/theme";
-import { dmUnread } from "@/lib/dm";
 import { chatUnread } from "@/lib/teamChat";
 import { requirementCounts } from "@/lib/requirements";
 import { requireMember } from "@/lib/auth";
@@ -82,10 +81,9 @@ export default async function CrmLayout({ children }) {
     ).catch(() => ({}));
     return Object.values(unread).reduce((n, c) => n + c, 0);
   };
-  const [tasksCount, feeds, dmCount, reqs, briefCount, brandMsgs, feedbackCount, theme, celebrations, announcements, leadCount, chatCount] = await Promise.all([
+  const [tasksCount, feeds, reqs, briefCount, brandMsgs, feedbackCount, theme, celebrations, announcements, leadCount, chatCount] = await Promise.all([
     taskBadge(me).catch(() => 0),
     listFeeds(me).catch(() => []),
-    dmUnread(me.id).catch(() => 0),
     requirementCounts(me.id).catch(() => ({ badge: 0 })),
     canSeeBriefs(me) ? briefsBadge(me).catch(() => 0) : 0,
     canSeeBrands(me) ? brandUnread().catch(() => 0) : 0,
@@ -104,7 +102,6 @@ export default async function CrmLayout({ children }) {
   if (canSeeLibrary(me)) main.push({ href: "/library", label: "Brand library", icon: "board" });
   main.push({ href: "/meetings", label: "Meetings", icon: "video" });
   main.push({ href: "/chat", label: "Chat", icon: "chat", badge: chatCount, tag: "New" });
-  main.push({ href: "/dm", label: "Direct messages", icon: "chat", badge: dmCount });
   main.push({ href: "/requirements", label: "Requirements", icon: "list", badge: reqs.badge });
   main.push({ href: "/announcements", label: "Announcements", icon: "speaker", badge: announcements.length });
   const sales = [];
