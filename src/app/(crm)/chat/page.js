@@ -21,7 +21,7 @@ export default async function ChatPage({ searchParams }) {
   const want = c || first?.id || "";
   const opened = want ? await openChannel(me, want) : null;
   return (
-    <div className="page">
+    <div className="page chat-fill md:h-full">
       <ChatApp
         me={{ id: me.id, name: me.name, admin: me.role === "admin" }}
         initialSide={side}

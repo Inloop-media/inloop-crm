@@ -296,6 +296,13 @@ html.theme-switching * {
   .page {
     @apply relative mx-auto w-full max-w-[1500px] px-4 py-5 md:px-7 md:py-5;
   }
+  /* Chat fills the space between the top bar and footer, so the page itself never scrolls */
+  @media (min-width: 768px) {
+    #scroller:has(.chat-fill) > main {
+      height: 100%;
+      padding-bottom: 0;
+    }
+  }
   .page-title {
     @apply text-[34px] font-normal leading-[1.05] tracking-[-0.025em] md:text-[42px];
   }

@@ -270,7 +270,7 @@ export default function ChatApp({ me, initialSide, initialChannel, startOnList =
   const due = side.reminders?.due || 0;
 
   return (
-    <div className="rise card grid h-[calc(100svh-150px)] min-h-[540px] grid-cols-[minmax(0,1fr)] overflow-hidden p-0 md:h-[calc(100svh-120px)] md:grid-cols-[260px_minmax(0,1fr)]">
+    <div className="rise card grid h-[calc(100svh-150px)] min-h-[540px] grid-cols-[minmax(0,1fr)] overflow-hidden p-0 md:h-full md:min-h-[420px] md:grid-cols-[260px_minmax(0,1fr)]">
       {/* ── Sidebar ── */}
       <aside className={`min-h-0 flex-col border-line bg-panel-2/30 md:flex md:border-r ${mobileView === "list" ? "flex" : "hidden"}`}>
         <div className="border-b border-line px-3 py-3">
