@@ -33,9 +33,14 @@ export async function recipients(me) {
   return (await dmContacts(me)).filter((c) => c.rank <= 1).map(({ id, name, label }) => ({ id, name, label }));
 }
 
-/** Who `me` can pass a requirement to: the same people, and for admin everyone (someone is on leave…). */
+/**
+ * Who `me` can pass a requirement to: the heads / team leads above them, plus — for a manager, CBO or team
+ * lead — everyone in the groups they run (Krrish sees all of Designers, Video Editors, Production…).
+ * Admin: everyone.
+ */
 export async function passTargets(me) {
-  return me.role === "admin" ? (await dmContacts(me)).map(({ id, name, label }) => ({ id, name, label })) : recipients(me);
+  const all = await dmContacts(me);
+  return (me.role === "admin" ? all : all.filter((c) => c.rank <= 2)).map(({ id, name, label }) => ({ id, name, label }));
 }
 
 /** box: "inbox" (sent to me) | "sent" (by me) | "all" (admin / ops) */
@@ -287,7 +292,7 @@ export async function updateRequirement(me, id, change) {
     if (r.to_id !== me.id && !isStaff(me)) return { ok: false, error: "Only the person it was sent to can pass it on." };
     const up = await passTargets(me);
     const target = up.find((x) => x.id === change.forward);
-    if (!target || target.id === r.from_id) return { ok: false, error: "You can pass it to your manager or another manager." };
+    if (!target || target.id === r.from_id) return { ok: false, error: "You can pass it to your manager, another manager, or someone in your team." };
     patch.to_id = target.id;
     // Their own brief for the person it goes to, on top of what was asked
     const brief = clean(change.brief, 4000);

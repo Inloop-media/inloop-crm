@@ -411,7 +411,7 @@ function Detail({ r, meId, staff, admin, recipients, names }) {
               <option value="">Pass it to…</option>
               {passTo.map((x) => (
                 <option key={x.id} value={x.id}>
-                  {x.name}
+                  {x.label ? `${x.name} · ${x.label}` : x.name}
                 </option>
               ))}
             </select>
