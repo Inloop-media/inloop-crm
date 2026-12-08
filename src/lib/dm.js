@@ -60,9 +60,14 @@ export async function dmContacts(me) {
     const inIt = ids.includes(me.id) || leads.includes(me.id);
     // the group's heads, and the CBO it comes under
     // a group with no manager of its own is managed by its CBO
-    if (inIt) for (const h of heads) add(h, isOperationsGroup(g) || !ownHeadIds(g).length ? `CBO · ${g.name}` : `Your manager · ${g.name}`, 0);
+    // a CBO picked as a group's head (e.g. Arushi ma'am heading Sales) still reads as CBO, not "manager"
+    if (inIt) for (const h of heads) add(h, isOperationsGroup(g) || !ownHeadIds(g).length || cbos.has(h) ? `CBO · ${g.name}` : `Your manager · ${g.name}`, 0);
     if (inIt && g.owner_id && !heads.includes(g.owner_id)) add(g.owner_id, `CBO · ${g.name}`, 0);
     if (ids.includes(me.id)) for (const t of leads) add(t, `Team lead · ${g.name}`, 1);
+    // a CBO who sits in a group (Arushi ma'am in Sales) is that group's CBO too: its people can reach her, and
+    // she can pass work to them — without being made its manager
+    if (!isOperationsGroup(g) && ids.includes(me.id)) for (const id of ids) if (cbos.has(id)) add(id, `CBO · ${g.name}`, 0);
+    if (!isOperationsGroup(g) && cbos.has(me.id) && ids.includes(me.id)) for (const id of ids) add(id, leads.includes(id) ? `Team lead · ${g.name}` : g.name, leads.includes(id) ? 1 : 2);
     if (runnersOf(g).includes(me.id) || leads.includes(me.id)) {
       for (const id of ids) add(id, leads.includes(id) ? `Team lead · ${g.name}` : g.name, leads.includes(id) ? 1 : 2);
       if (runnersOf(g).includes(me.id)) for (const h of heads) add(h, isOperationsGroup(g) ? "CBO" : `Manager · ${g.name}`, 0);
