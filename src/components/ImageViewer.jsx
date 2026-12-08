@@ -1,6 +1,6 @@
 "use client";
 // A picture from a chat, full screen: the whole image fits the screen (never cropped or zoomed in), with
-// its name, "Open original" and close. Rendered on <body> so the chat's own box can't squeeze it.
+// its name, "Open original", "Download" and close. Rendered on <body> so the chat's own box can't squeeze it.
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import Icon from "@/components/Icon";
@@ -27,6 +27,16 @@ export default function ImageViewer({ file, onClose }) {
         {file.href && (
           <a href={file.href} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="rounded-full px-3 py-1.5 text-sm hover:bg-white/10">
             Open original
+          </a>
+        )}
+        {file.href && (
+          <a
+            href={`${file.href}${file.href.includes("?") ? "&" : "?"}download=${encodeURIComponent(file.name || "image")}`}
+            download={file.name || true}
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-sm font-medium text-black hover:bg-white/85"
+          >
+            <Icon name="download" size={14} /> Download
           </a>
         )}
         <button type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10" aria-label="Close">

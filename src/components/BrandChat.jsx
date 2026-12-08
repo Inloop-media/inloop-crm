@@ -63,6 +63,9 @@ function Ticks({ state }) {
   );
 }
 
+/** A signed storage link that downloads the file (with its name) instead of opening it. */
+export const downloadHref = (a) => (a?.href ? `${a.href}${a.href.includes("?") ? "&" : "?"}download=${encodeURIComponent(a.name || "image")}` : "");
+
 export function Attachments({ files, onOpen }) {
   const imgs = files.filter((a) => isImg(a) && (a.href || a.preview));
   const rest = files.filter((a) => !imgs.includes(a));
@@ -71,11 +74,25 @@ export function Attachments({ files, onOpen }) {
       {imgs.length > 0 && (
         <div className={`grid gap-1 ${imgs.length > 1 ? "grid-cols-2" : ""}`}>
           {imgs.slice(0, 4).map((a, i) => (
-            <button key={a.path || a.preview} type="button" onClick={() => onOpen(a)} className="relative block overflow-hidden rounded-xl">
-              {/* eslint-disable-next-line @next/next/no-img-element -- signed storage URL */}
-              <img src={a.href || a.preview} alt={a.name} loading="lazy" className={`w-full object-cover ${imgs.length > 1 ? "aspect-square" : "max-h-80"}`} />
-              {i === 3 && imgs.length > 4 && <span className="absolute inset-0 grid place-items-center bg-black/55 text-2xl font-medium text-white">+{imgs.length - 4}</span>}
-            </button>
+            <div key={a.path || a.preview} className="group/img relative">
+              <button type="button" onClick={() => onOpen(a)} className="relative block w-full overflow-hidden rounded-xl">
+                {/* eslint-disable-next-line @next/next/no-img-element -- signed storage URL */}
+                <img src={a.href || a.preview} alt={a.name} loading="lazy" className={`w-full object-cover ${imgs.length > 1 ? "aspect-square" : "max-h-80"}`} />
+                {i === 3 && imgs.length > 4 && <span className="absolute inset-0 grid place-items-center bg-black/55 text-2xl font-medium text-white">+{imgs.length - 4}</span>}
+              </button>
+              {a.href && !(i === 3 && imgs.length > 4) && (
+                <a
+                  href={downloadHref(a)}
+                  download={a.name || true}
+                  onClick={(e) => e.stopPropagation()}
+                  title="Download"
+                  aria-label={`Download ${a.name || "image"}`}
+                  className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/60 text-white opacity-100 backdrop-blur transition hover:bg-black/80 md:opacity-0 md:group-hover/img:opacity-100"
+                >
+                  <Icon name="download" size={14} />
+                </a>
+              )}
+            </div>
           ))}
         </div>
       )}
