@@ -23,7 +23,9 @@ import {
   salesTeam,
   canSetStatus,
   canSetNeeds,
+  canEditLeadInfo,
 } from "@/lib/permissions";
+import { LEAD_SOURCES } from "@/lib/leadShare";
 import { NEEDS, SERVICES, joinServices, splitServices, DISCOVERY_STATUS, GROUP_KINDS, MEETING_KINDS, MEETING_MINUTES, PROPOSAL_STATUS, ROLES, STATUS_NAMES, UPDATE_EVENTS } from "@/lib/constants";
 import { CalendarError, cancelEvent, createMeetEvent } from "@/lib/google";
 import { discoveryMessage, proposalMessage } from "@/lib/messages";
@@ -770,6 +772,32 @@ export async function setLeadServices(id, services) {
   const { error } = await db().from("leads").update({ service, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) return { ok: false, error: error.message };
   await addEvents(id, me.id, [{ type: "services", data: { services: list } }]);
+  revalidatePath(`/leads/${id}`);
+  revalidatePath("/leads");
+  pingLive("leads");
+  return { ok: true };
+}
+
+const INFO_FIELDS = { budget: "Budget", location: "Location", phone: "Phone", email: "Email", source: "Source" };
+
+/** One of the boxes at the top of a lead (budget, location, phone, email, source): admin and the CBO group. */
+export async function setLeadInfo(id, field, value) {
+  const me = await requireMember();
+  if (!canEditLeadInfo(me)) return { ok: false, error: "Only admin and the CBOs can change this." };
+  if (!isUuid(id) || !INFO_FIELDS[field]) return { ok: false, error: "Lead not found." };
+  const { data: lead } = await db().from("leads").select(`id, ${field}`).eq("id", id).maybeSingle();
+  if (!lead) return { ok: false, error: "Lead not found." };
+  let v = str(value, field === "email" ? 200 : 120);
+  if (field === "email") {
+    v = v.toLowerCase();
+    if (v && !/^\S+@\S+\.\S+$/.test(v)) return { ok: false, error: "That email doesn't look right." };
+  }
+  if (field === "phone" && v && !/^[\d+\-\s()]{6,20}$/.test(v)) return { ok: false, error: "That number doesn't look right." };
+  if (field === "source" && !LEAD_SOURCES.includes(v)) return { ok: false, error: "Pick a source." };
+  if (v === (lead[field] || "")) return { ok: true };
+  const { error } = await db().from("leads").update({ [field]: v, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) return { ok: false, error: error.message };
+  await addEvents(id, me.id, [{ type: "info", data: { field: INFO_FIELDS[field], from: lead[field] || "", to: v } }]);
   revalidatePath(`/leads/${id}`);
   revalidatePath("/leads");
   pingLive("leads");

@@ -68,6 +68,8 @@ export const canSeeAssets = (me) => isStaff(me) || isSales(me) || isSalesHead(me
 export const canUseBots = (me) => isAdmin(me) || isDevManager(me);
 /** Lead bots (LinkedIn…): the bot people and whoever adds leads (admin / ops, the sales head). */
 export const canUseLeadBots = (me) => canUseBots(me) || canCreateLead(me);
+/** Fix a lead's basic info (budget, location, phone, email, source, services): admin and the CBO group (CBOs, Arushi). */
+export const canEditLeadInfo = (me) => isAdmin(me) || isExecHead(me);
 export const canManageAssets = (me) => isStaff(me) || isSalesHead(me) || isDevManager(me);
 export const canAssignTasks = (me) => isStaff(me) || isExecHead(me) || headsTeam(me);
 /** The employee works on their own tasks; heads / staff see all of them. */

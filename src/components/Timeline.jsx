@@ -89,6 +89,12 @@ export const describe = (e) => {
       );
     case "details":
       return "Project details updated";
+    case "info":
+      return (
+        <>
+          {e.data?.field}: {e.data?.from || "—"} → <span className="text-ink">{e.data?.to || "—"}</span>
+        </>
+      );
     case "needs":
       return (
         <>

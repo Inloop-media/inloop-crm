@@ -16,6 +16,8 @@ import DeleteLead from "@/components/DeleteLead";
 import LeadDetails from "@/components/LeadDetails";
 import LeadNeeds from "@/components/LeadNeeds";
 import LeadServices from "@/components/LeadServices";
+import LeadInfoField from "@/components/LeadInfoField";
+import { LEAD_SOURCES } from "@/lib/leadShare";
 import { requireMember } from "@/lib/auth";
 import { getLead, listAssignees, listGuests, listMembers, openLeadCounts } from "@/lib/leads";
 import {
@@ -25,6 +27,7 @@ import {
   canBookDiscovery,
   canBookProposal,
   canCreateLead,
+  canEditLeadInfo,
   canEnterCommercials,
   canOnboard,
   canSetNeeds,
@@ -34,7 +37,7 @@ import {
   statusOptions,
 } from "@/lib/permissions";
 import { fmtDateTime, fullName } from "@/lib/format";
-import { DISCOVERY_STATUS, PROPOSAL_STATUS, STATUS_NAMES, statusColor } from "@/lib/constants";
+import { BUDGETS, DISCOVERY_STATUS, PROPOSAL_STATUS, STATUS_NAMES, statusColor } from "@/lib/constants";
 
 export async function generateMetadata({ params }) {
   const { id } = await params;
@@ -97,6 +100,7 @@ export default async function LeadPage({ params }) {
   const decks = (lead.proposal?.docs || []).filter((d) => d.kind === "output" && /\.pdf$/i.test(d.name));
   const deck = decks.at(-1);
   const approved = lead.proposal?.stage === "done";
+  const editInfo = canEditLeadInfo(me);
   const extra = Array.isArray(lead.extra_contacts) ? lead.extra_contacts : [];
   const clientEmails = [...new Set([lead.email, ...extra.filter((c) => c.type === "email").map((c) => c.value)].map((e) => String(e || "").toLowerCase()).filter((e) => /^\S+@\S+\.\S+$/.test(e)))];
 
@@ -142,31 +146,43 @@ export default async function LeadPage({ params }) {
 
         <dl className="relative grid grid-cols-1 gap-2.5 px-6 pb-6 sm:grid-cols-2 sm:px-8 sm:pb-8 md:grid-cols-3">
           <Detail label="Services" icon="sparkle">
-            <LeadServices leadId={lead.id} service={lead.service} canEdit={canCreateLead(me) || lead.assigned_to === me.id} />
+            <LeadServices leadId={lead.id} service={lead.service} canEdit={editInfo || canCreateLead(me) || lead.assigned_to === me.id} />
           </Detail>
           <Detail label="Budget" icon="rupee">
-            {lead.budget}
+            <LeadInfoField leadId={lead.id} field="budget" value={lead.budget} canEdit={editInfo} options={BUDGETS}>
+              {lead.budget}
+            </LeadInfoField>
           </Detail>
           <Detail label="Location" icon="pin">
-            {lead.location}
+            <LeadInfoField leadId={lead.id} field="location" value={lead.location} canEdit={editInfo}>
+              {lead.location}
+            </LeadInfoField>
           </Detail>
           <Detail label="Phone" icon="phone">
-            {lead.phone && (
-              <a href={`tel:${phone}`} className="hover:text-brand">
-                {lead.phone}
-              </a>
-            )}
+            <LeadInfoField leadId={lead.id} field="phone" value={lead.phone} canEdit={editInfo}>
+              {lead.phone && (
+                <a href={`tel:${phone}`} className="hover:text-brand">
+                  {lead.phone}
+                </a>
+              )}
+            </LeadInfoField>
           </Detail>
           <Detail label="Email" icon="mail">
-            {lead.email && (
-              <a href={`mailto:${lead.email}`} className="break-all hover:text-brand">
-                {lead.email}
-              </a>
-            )}
+            <LeadInfoField leadId={lead.id} field="email" value={lead.email} canEdit={editInfo}>
+              {lead.email && (
+                <a href={`mailto:${lead.email}`} className="break-all hover:text-brand">
+                  {lead.email}
+                </a>
+              )}
+            </LeadInfoField>
           </Detail>
           <Detail label="Source" icon="link">
-            <span className="capitalize">{lead.source}</span>
-            {lead.newsletter ? <span className="font-normal text-muted"> · newsletter</span> : null}
+            <LeadInfoField leadId={lead.id} field="source" value={lead.source} canEdit={editInfo} options={LEAD_SOURCES}>
+              <span>
+                <span className="capitalize">{String(lead.source || "").replace(/_/g, " ")}</span>
+                {lead.newsletter ? <span className="font-normal text-muted"> · newsletter</span> : null}
+              </span>
+            </LeadInfoField>
           </Detail>
         </dl>
         <div className="relative px-6 pb-6 sm:px-8 sm:pb-8">
