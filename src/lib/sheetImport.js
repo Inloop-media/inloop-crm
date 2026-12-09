@@ -129,7 +129,7 @@ export function parseType(value) {
   return "post";
 }
 /** "Instagram + FB", "IG, LinkedIn" → "instagram,facebook" (several platforms allowed). */
-function parsePlatform(value) {
+export function parsePlatform(value) {
   const s = norm(value);
   if (!s) return undefined;
   const out = [];

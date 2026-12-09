@@ -99,6 +99,7 @@ export default async function CrmLayout({ children }) {
   if (canUseAmigo(me)) main.push({ href: "/amigo", label: "Amigo", icon: "sparkle", tag: "AI" });
   if (canAssignTasks(me) || isMaker(me) || tasksCount) main.push({ href: "/tasks", label: canAssignTasks(me) ? "Tasks" : "My tasks", icon: "tasks", badge: tasksCount });
   if (canSeeCalendar(me)) main.push({ href: "/calendar", label: "Content calendar", icon: "calendar" });
+  if (canSeeCalendar(me)) main.push({ href: "/sheet", label: "Content sheet", icon: "list" });
   if (canSeeLibrary(me)) main.push({ href: "/library", label: "Brand library", icon: "board" });
   main.push({ href: "/meetings", label: "Meetings", icon: "video" });
   main.push({ href: "/chat", label: "Chat", icon: "chat", badge: chatCount, tag: "New" });
