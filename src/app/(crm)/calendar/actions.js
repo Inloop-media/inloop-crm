@@ -417,12 +417,18 @@ export async function importCalendarItems(brandId, month, items, { replace = fal
     }))
     .filter((r) => r.title && isDay(r.publish_on));
   if (!rows.length) return { ok: false, error: "No posts to import." };
+  // one timestamp for the whole import, so "Undo import" can find exactly these posts later
+  const stamp = new Date().toISOString();
+  for (const r of rows) r.created_at = stamp;
 
+  let removed = [];
   if (replace) {
     const next = (() => {
       const [y, m] = month.split("-").map(Number);
       return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
     })();
+    const gone = db().from("calendar_items").select("*").eq("brand_id", brand.id).gte("publish_on", `${month}-01`).lt("publish_on", next).is("task_id", null).eq("status", "planned");
+    removed = (await gone).data || []; // kept so an immediate undo can put them back
     await db().from("calendar_items").delete().eq("brand_id", brand.id).gte("publish_on", `${month}-01`).lt("publish_on", next).is("task_id", null).eq("status", "planned");
   }
   let { error } = await db().from("calendar_items").insert(rows);
@@ -432,7 +438,46 @@ export async function importCalendarItems(brandId, month, items, { replace = fal
       .insert(rows.map((r) => strip(r, error))));
   if (error) return { ok: false, error: friendly(error) };
   refresh(brand.id);
-  return { ok: true, count: rows.length };
+  return { ok: true, count: rows.length, at: stamp, removed };
+}
+
+const UNDO_DAYS = 7;
+
+/** The brand's latest sheet import (posts saved together in one go) from the last week, for "Undo import". */
+export async function lastCalendarImport(brandId) {
+  const me = await requireMember();
+  if (!canEditCalendar(me) || !isUuid(brandId)) return null;
+  const since = new Date(Date.now() - UNDO_DAYS * 864e5).toISOString();
+  const { data } = await db().from("calendar_items").select("created_at, created_by, task_id, status").eq("brand_id", brandId).gte("created_at", since).order("created_at", { ascending: false });
+  const groups = new Map();
+  for (const r of data || []) groups.set(r.created_at, [...(groups.get(r.created_at) || []), r]);
+  const [at, rows] = [...groups].find(([, g]) => g.length >= 2) || []; // a single post is a hand-added one, not an import
+  if (!at) return null;
+  const undoable = rows.filter((r) => !r.task_id && r.status === "planned").length;
+  if (!undoable) return null;
+  const { data: by } = await db().from("members").select("name").eq("id", rows[0].created_by).maybeSingle();
+  return { at, count: rows.length, undoable, by: by?.name || "" };
+}
+
+/**
+ * Undo a sheet import: removes the posts it added that nobody has made into a task or posted yet.
+ * `restore` = the posts that import replaced (only passed right after importing), put back as they were.
+ */
+export async function undoCalendarImport(brandId, at, restore = []) {
+  const me = await requireMember();
+  if (!canEditCalendar(me)) return { ok: false, error: "Only strategists and heads edit the calendar." };
+  if (!isUuid(brandId) || Number.isNaN(Date.parse(at))) return { ok: false, error: "Import not found." };
+  const locked = await lockedError(brandId);
+  if (locked) return { ok: false, error: locked };
+  const { error, count } = await db().from("calendar_items").delete({ count: "exact" }).eq("brand_id", brandId).eq("created_at", at).is("task_id", null).eq("status", "planned");
+  if (error) return { ok: false, error: error.message };
+  const back = (Array.isArray(restore) ? restore : [])
+    .filter((r) => r && r.brand_id === brandId && isUuid(r.id) && !r.task_id && r.status === "planned")
+    .slice(0, 400)
+    .map(({ task, ...r }) => (void task, r)); // drop any joined fields
+  if (back.length) await db().from("calendar_items").upsert(back, { onConflict: "id" });
+  refresh(brandId);
+  return { ok: true, removed: count || 0, restored: back.length };
 }
 
 /**
