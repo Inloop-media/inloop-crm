@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { dismissCelebrations } from "@/app/(crm)/brands/actions";
+import { onLive } from "@/components/LiveRefresh";
 
 const COLORS = ["#8b93ff", "#f472b6", "#fbbf24", "#4ade80", "#22d3ee", "#fb923c"];
 // Fixed pseudo-random confetti so server and client render the same pieces
@@ -31,12 +32,17 @@ export default function Celebration({ initial = [] }) {
         if (alive && json.items?.length) setItems(json.items);
       } catch {}
     };
-    const id = setInterval(poll, 45000);
-    document.addEventListener("visibilitychange", poll);
+    // the live ping brings new ones at once; a slow check + coming back to the tab catch anything missed
+    const off = onLive(["celebrations"], poll);
+    const id = setInterval(poll, 15 * 60e3);
+    let hiddenAt = 0;
+    const onVisible = () => (document.hidden ? (hiddenAt = Date.now()) : hiddenAt && Date.now() - hiddenAt > 2 * 60e3 && poll());
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
+      off();
       clearInterval(id);
-      document.removeEventListener("visibilitychange", poll);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
 

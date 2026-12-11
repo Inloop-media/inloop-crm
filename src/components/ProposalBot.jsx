@@ -168,10 +168,10 @@ export default function ProposalBot({ runs, crlLinks = [] }) {
   const [error, setError] = useState("");
   const active = runs.some((r) => r.status === "queued" || r.status === "running");
 
-  // While something is building, check every 15s too (in case a live ping is missed)
+  // While something is building, check every 30s too (in case a live ping is missed)
   useEffect(() => {
     if (!active) return;
-    const t = setInterval(() => router.refresh(), 15e3);
+    const t = setInterval(() => !document.hidden && router.refresh(), 30e3);
     return () => clearInterval(t);
   }, [active, router]);
 

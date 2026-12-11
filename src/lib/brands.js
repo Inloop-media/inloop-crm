@@ -3,6 +3,7 @@ import { db } from "@/lib/supabase/server";
 import { signDocs } from "@/lib/leads";
 import { DEFAULT_TERMS, servicesFromCommercials } from "@/lib/mou";
 import { pushTo } from "@/lib/push";
+import { pingLive } from "@/lib/live";
 import { fullName } from "@/lib/format";
 import { OPEN_TASK } from "@/lib/constants";
 
@@ -106,6 +107,7 @@ export async function onboardBrand(brand, actorId) {
   await db().from("leads").update({ status: "Won", updated_at: now }).eq("id", brand.lead_id);
   const { title, body } = celebration(brand.name);
   await db().from("celebrations").insert({ brand_id: brand.id, title, body });
+  pingLive("celebrations"); // everyone's pop-up shows it now (no polling)
   const { data: everyone } = await db().from("members").select("id").eq("active", true);
   await pushTo(
     (everyone || []).map((m) => m.id),

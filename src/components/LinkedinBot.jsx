@@ -25,9 +25,10 @@ export function LinkedinRunButton({ running, bot = "linkedin" }) {
   useEffect(() => {
     if (!running) return;
     const t = setInterval(async () => {
+      if (document.hidden) return;
       await refreshBots(bot).catch(() => {});
       router.refresh();
-    }, 20000);
+    }, 30000);
     return () => clearInterval(t);
   }, [running, router, bot]);
   return (

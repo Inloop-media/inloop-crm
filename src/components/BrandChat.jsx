@@ -29,7 +29,7 @@ const isImg = (a) => /^image\//.test(a.type || "") || /\.(jpe?g|png|webp|gif|hei
 const isVid = (a) => /^video\//.test(a.type || "") || /\.(mp4|mov|webm|m4v)$/i.test(a.name || "");
 const fmtSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const ext = (name) => (String(name).split(".").pop() || "file").slice(0, 4).toUpperCase();
-const POLL_MS = 30000;
+const POLL_MS = 180000; // backup only — new messages come over the live channel
 const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?]|www\.[^\s<]+[^\s<.,:;"')\]!?])/g;
 
 export function Linkified({ text }) {

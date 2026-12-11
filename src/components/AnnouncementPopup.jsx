@@ -1,12 +1,14 @@
 "use client";
 // The announcement pop-up: anything admin / the CBOs announced that this person hasn't pressed "Got it" on,
-// one at a time, oldest first. Checks again every 45s and whenever the tab comes back.
+// one at a time, oldest first. A new announcement arrives with the live ping (no polling); a slow check every
+// 10 minutes and after the tab was away a while catch anything missed.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
 import { Extras, Linkified } from "@/components/Announcements";
 import { markAnnouncementSeen } from "@/app/(crm)/announcements/actions";
+import { onLive } from "@/components/LiveRefresh";
 
 const when = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -25,12 +27,17 @@ export default function AnnouncementPopup({ initial = [] }) {
         if (alive && Array.isArray(json.items)) setItems(json.items);
       } catch {}
     };
-    const id = setInterval(poll, 45000);
-    document.addEventListener("visibilitychange", poll);
+    // the live ping brings new ones at once; a slow check + coming back to the tab catch anything missed
+    const off = onLive(["announcements"], poll);
+    const id = setInterval(poll, 10 * 60e3);
+    let hiddenAt = 0;
+    const onVisible = () => (document.hidden ? (hiddenAt = Date.now()) : hiddenAt && Date.now() - hiddenAt > 2 * 60e3 && poll());
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
+      off();
       clearInterval(id);
-      document.removeEventListener("visibilitychange", poll);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
 

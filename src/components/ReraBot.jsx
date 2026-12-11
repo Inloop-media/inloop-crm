@@ -14,7 +14,7 @@ export function ReraCheckButton({ running }) {
   const [error, setError] = useState("");
   useEffect(() => {
     if (!running) return;
-    const t = setInterval(() => router.refresh(), 15000);
+    const t = setInterval(() => !document.hidden && router.refresh(), 30000);
     return () => clearInterval(t);
   }, [running, router]);
   return (

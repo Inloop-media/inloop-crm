@@ -3,17 +3,71 @@
 // a post, answered a requirement…), this tab quietly reloads its data. Typing and open pop-ups are kept.
 // If the tab was hidden, it catches up as soon as it's looked at again.
 import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
+
+// Which kinds of change each page shows. A ping only reloads the page you're on if it shows that kind of
+// thing — so finishing a task doesn't make everyone's chat, drive or bots page rebuild on the server.
+// Pages not listed reload on any change (safe default). Popups (announcements, celebrations) and chats
+// listen for their own pings and never reload the page.
+const PAGE_SCOPES = [
+  ["/tasks", ["tasks", "calendar"]],
+  ["/updates", ["tasks"]],
+  ["/briefs", ["tasks"]],
+  ["/team", ["tasks", "groups"]],
+  ["/groups", ["groups"]],
+  ["/calendar", ["calendar", "tasks"]],
+  ["/sheet", ["calendar", "tasks"]],
+  ["/brands", ["calendar", "tasks", "leads"]],
+  ["/leads", ["leads", "meetings", "proposals"]],
+  ["/cover", ["leads"]],
+  ["/meetings", ["meetings", "leads"]],
+  ["/requirements", ["requirements"]],
+  ["/bots", ["bots", "proposals"]],
+  ["/announcements", ["announcements"]],
+  ["/chat", []],
+  ["/dm", []],
+  ["/messages", []],
+  ["/drive", []],
+  ["/library", []],
+  ["/assets", []],
+  ["/notes", []],
+  ["/amigo", []],
+  ["/feedback", []],
+];
+const HOME = ["tasks", "leads", "calendar", "requirements", "meetings"];
+const NEVER = ["announcements", "celebrations"]; // handled by their popups
+
+function shows(path, scope) {
+  if (!scope || scope === "all") return true;
+  if (NEVER.includes(scope)) return path.startsWith("/announcements") && scope === "announcements";
+  if (path === "/") return HOME.includes(scope);
+  const hit = PAGE_SCOPES.find(([p]) => path === p || path.startsWith(`${p}/`));
+  return hit ? hit[1].includes(scope) : true;
+}
+
+/** Other components (popups) hear the pings too, without opening a second connection. */
+export function onLive(scopes, fn) {
+  const h = (e) => scopes.includes(e.detail?.scope) && fn(e.detail);
+  window.addEventListener("crm-live", h);
+  return () => window.removeEventListener("crm-live", h);
+}
 
 export default function LiveRefresh({ meId = "" }) {
   const router = useRouter();
+  const path = usePathname();
+  const here = useRef(path);
+  useEffect(() => {
+    here.current = path;
+  }, [path]);
   const timer = useRef(null);
   const missed = useRef(false);
 
   useEffect(() => {
     const sb = createClient();
     const reload = ({ payload } = {}) => {
+      window.dispatchEvent(new CustomEvent("crm-live", { detail: payload || {} }));
+      if (!shows(here.current, payload?.scope)) return; // this page doesn't show that kind of thing
       if (document.hidden) {
         missed.current = true;
         return;
@@ -23,7 +77,7 @@ export default function LiveRefresh({ meId = "" }) {
       if (meId && payload?.by === meId && document.hasFocus()) return;
       clearTimeout(timer.current);
       // A few changes often come together — reload once
-      timer.current = setTimeout(() => router.refresh(), 400);
+      timer.current = setTimeout(() => router.refresh(), 1500);
     };
     const ch = sb.channel("crm-live").on("broadcast", { event: "changed" }, reload).subscribe();
     let hiddenAt = 0;
@@ -33,7 +87,7 @@ export default function LiveRefresh({ meId = "" }) {
         return;
       }
       // Back on the tab: catch up if something changed meanwhile (or it was away for a while)
-      if (missed.current || (hiddenAt && Date.now() - hiddenAt > 60e3)) {
+      if (missed.current || (hiddenAt && Date.now() - hiddenAt > 15 * 60e3)) {
         missed.current = false;
         router.refresh();
       }

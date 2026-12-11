@@ -28,7 +28,7 @@ function dayLabel(d) {
   if (k === dayKey(new Date(today.getTime() - 864e5))) return "Yesterday";
   return dayFmt.format(new Date(d));
 }
-const POLL_MS = 30000;
+const POLL_MS = 180000; // backup only — new messages come over the live channel
 const MAX = 50 * 1024 * 1024;
 
 function Ticks({ m }) {
