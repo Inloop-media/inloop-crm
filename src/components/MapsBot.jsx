@@ -86,7 +86,7 @@ export function MapsSearch({ running, price, contactPrice, startFee }) {
 const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 
 /** The businesses found, as a table — with Make lead / Skip and a CSV download. */
-export function MapsResults({ rows, show, canOpenLeads }) {
+export function MapsResults({ rows, show, canOpenLeads, file = "" }) {
   const router = useRouter();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -105,7 +105,7 @@ export function MapsResults({ rows, show, canOpenLeads }) {
     const head = ["Name", "Category", "Phone", "Email", "Website", "Location", "Rating", "Reviews", "Google Maps"];
     const body = rows.map((r) => [r.name, r.category, r.phone, r.email, r.website, r.address, r.rating ?? "", r.reviews, r.post_url].map(csvCell).join(","));
     const blob = new Blob([[head.map(csvCell).join(","), ...body].join("\n")], { type: "text/csv;charset=utf-8" });
-    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `google-maps-leads-${show}.csv` });
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `google-maps-${(file || show).replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").toLowerCase()}.csv` });
     a.click();
     URL.revokeObjectURL(a.href);
   };

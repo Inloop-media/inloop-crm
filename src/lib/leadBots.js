@@ -274,6 +274,8 @@ export const BOTS = {
     pick: (items, runId, queries = []) =>
       items
         .filter((i) => i && (i.title || i.name) && !i.permanentlyClosed && !i.temporarilyClosed)
+        // no phone number → no use to sales; leave it out
+        .filter((i) => String(i.phone || i.phoneUnformatted || "").replace(/\D/g, "").length >= 6)
         .map((i) => {
           const emails = [...new Set([...(i.emails || []), ...(i.contactDetails?.emails || []), i.email].filter(Boolean).map((e) => String(e).trim().toLowerCase()))];
           const phone = String(i.phone || i.phoneUnformatted || "").trim();
@@ -322,15 +324,21 @@ export async function startMapsRun({ category, area, count, emails = true }, byI
   if (!where) return { ok: false, error: "Write the area (e.g. Noida Sector 18, or South Delhi)." };
   const { data: running } = await db().from("lead_bot_runs").select("id").eq("bot", "maps").eq("status", "running").limit(1);
   if (running?.length) return { ok: false, error: "A search is already running — wait for it to finish." };
+  // Searched this before? Google returns the same places first, so ask for that many more — only new ones are kept
+  const { data: before } = await db().from("lead_bot_runs").select("queries, found").eq("bot", "maps").eq("status", "done");
+  const same = (q) => String(q?.[0] || "").trim().toLowerCase() === what.toLowerCase() && String(q?.[1] || "").trim().toLowerCase() === where.toLowerCase();
+  const seen = (before || []).filter((r) => same(r.queries)).reduce((a, r) => a + (Number(r.found) || 0), 0);
+  const ask = Math.min(500, n + seen);
+  if (seen && ask <= seen) return { ok: false, error: `Already searched “${what}” in ${where} as far as it goes (${seen} places). Try a nearby area or another category.` };
   // Spending cap: a little over the expected cost, never above $5 a search (the actor needs at least $0.50)
-  const cap = Math.min(5, Math.max(0.5, +(mapsCost(n, emails) * 1.3 + 0.05).toFixed(2)));
+  const cap = Math.min(5, Math.max(0.5, +(mapsCost(ask, emails) * 1.3 + 0.05).toFixed(2)));
   const hook = Buffer.from(
     JSON.stringify([{ eventTypes: ["ACTOR.RUN.SUCCEEDED", "ACTOR.RUN.FAILED", "ACTOR.RUN.TIMED_OUT", "ACTOR.RUN.ABORTED"], requestUrl: `${process.env.CRM_URL || "https://inloophub.com"}/api/cron/leadbots` }]),
   ).toString("base64");
   try {
     const { data: run } = await apify(`/acts/${BOTS.maps.actor}/runs?maxTotalChargeUsd=${cap}&webhooks=${encodeURIComponent(hook)}`, {
       method: "POST",
-      body: JSON.stringify(BOTS.maps.input({ category: what, area: where, count: n, emails })),
+      body: JSON.stringify(BOTS.maps.input({ category: what, area: where, count: ask, emails })),
     });
     const { data, error } = await db()
       .from("lead_bot_runs")
@@ -449,6 +457,36 @@ export async function leadListeners() {
   return [...new Set([...(staff || []).map((m) => m.id), ...heads])];
 }
 
+const digits = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+
+/**
+ * Google Maps results → only businesses we don't have yet: not found by an earlier search (made lead, skipped
+ * or still new), not already a lead in the CRM (same phone), no repeats within the search. At most `limit`.
+ */
+async function mapsOnlyNew(rows, limit) {
+  const unique = [...new Map(rows.map((p) => [p.external_id, p])).values()];
+  if (!unique.length) return [];
+  const { data: had } = await db().from("prospects").select("external_id").eq("bot", "maps").in("external_id", unique.map((p) => p.external_id));
+  const old = new Set((had || []).map((x) => x.external_id));
+  const phones = [...new Set(unique.map((p) => digits(p.phone)).filter((d) => d.length >= 6))];
+  const known = new Set();
+  // leads already in the CRM with one of these numbers (phones are stored in many formats, so match the last 10 digits)
+  for (let i = 0; i < phones.length; i += 50) {
+    const batch = phones.slice(i, i + 50);
+    const { data } = await db().from("leads").select("phone").or(batch.map((d) => `phone.ilike.%${d.slice(-8)}%`).join(","));
+    for (const l of data || []) known.add(digits(l.phone));
+  }
+  const seenPhone = new Set();
+  return unique
+    .filter((p) => {
+      const d = digits(p.phone);
+      if (old.has(p.external_id) || known.has(d) || seenPhone.has(d)) return false;
+      seenPhone.add(d);
+      return true;
+    })
+    .slice(0, limit);
+}
+
 /** Collect finished runs of every bot: keep the posts that ask for an agency, skip ones we already have. Safe to call often. */
 export async function syncBotRuns() {
   if (!hasToken()) return { synced: 0 };
@@ -466,7 +504,8 @@ export async function syncBotRuns() {
       const items = ["SUCCEEDED", "TIMED-OUT", "ABORTED"].includes(run.status) ? await apify(`/datasets/${r.dataset_id || run.defaultDatasetId}/items?clean=true&format=json&limit=3000`) : [];
       const list = Array.isArray(items) ? items : [];
       const found = b.countable(list);
-      const keep = b.pick(list, r.id, r.queries || []).filter((p) => p.external_id);
+      let keep = b.pick(list, r.id, r.queries || []).filter((p) => p.external_id);
+      if (r.bot === "maps") keep = await mapsOnlyNew(keep, Number(r.queries?.[2]) || keep.length);
       let fresh = [];
       if (keep.length) {
         const { data } = await db().from("prospects").upsert(keep, { onConflict: "bot,external_id", ignoreDuplicates: true }).select("id, name");
@@ -562,7 +601,7 @@ export async function botPage(bot, show = "new") {
 }
 
 /** Google Maps bot page data: { runs, prospects, counts } (migration: true until 047 is run). */
-export async function mapsPage(show = "new") {
+export async function mapsPage(show = "new", run = "latest") {
   const [{ data: runs, error: runsError }, { data: prospects, error }, ...counts] = await Promise.all([
     db()
       .from("lead_bot_runs")
@@ -576,10 +615,14 @@ export async function mapsPage(show = "new") {
       .eq("bot", "maps")
       .eq("status", show)
       .order("created_at", { ascending: false })
-      .limit(500),
+      .limit(2000),
     ...["new", "lead", "skipped"].map((s) => db().from("prospects").select("id", { count: "exact", head: true }).eq("bot", "maps").eq("status", s)),
   ]);
   if (runsError) return { migration: MIGRATION, runs: [], prospects: [], counts: {} };
   if (error) return { migration: "Run migration 047_maps_bot.sql in Supabase first.", runs: [], prospects: [], counts: {} };
-  return { runs: runs || [], prospects: prospects || [], counts: { new: counts[0].count || 0, lead: counts[1].count || 0, skipped: counts[2].count || 0 } };
+  // Show one search at a time (the latest finished one by default), so each export is only that search's businesses
+  const done = (runs || []).filter((r) => r.status === "done");
+  const pick = run === "all" ? null : run === "latest" ? done[0]?.id || null : run;
+  const rows = pick ? (prospects || []).filter((p) => p.run_id === pick) : prospects || [];
+  return { runs: runs || [], prospects: rows, run: pick || "all", counts: { new: counts[0].count || 0, lead: counts[1].count || 0, skipped: counts[2].count || 0 } };
 }
