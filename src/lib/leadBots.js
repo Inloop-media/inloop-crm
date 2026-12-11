@@ -247,8 +247,102 @@ export const BOTS = {
     },
     countable: (items) => items.length,
   },
+  // Businesses on Google Maps: a category in an area ("cafes" in "Noida Sector 18"), up to N of them, with
+  // phone, website, address and (from their website) email. Each search is started from the page with its
+  // own category / area / number — there are no saved keywords or schedule.
+  maps: {
+    label: "Google Maps",
+    path: "/bots/google-maps",
+    actor: "compass~crawler-google-places",
+    price: 0.004, // USD a place (Apify free plan)
+    contactPrice: 0.002, // USD a place for the email / socials from its website
+    startFee: 0.001,
+    emoji: "📍",
+    manual: true,
+    defaults: { keywords: [], maxPosts: 20, since: "week", auto: false, runsPerDay: 1, cap: 1 },
+    input: ({ category, area, count, emails }) => ({
+      searchStringsArray: [category],
+      locationQuery: area,
+      maxCrawledPlacesPerSearch: count,
+      language: "en",
+      // closed places are dropped in pick() — the actor's own filter is a paid add-on
+      scrapeContacts: Boolean(emails),
+      scrapePlaceDetailPage: false,
+      maxImages: 0,
+      maxReviews: 0,
+    }),
+    pick: (items, runId, queries = []) =>
+      items
+        .filter((i) => i && (i.title || i.name) && !i.permanentlyClosed && !i.temporarilyClosed)
+        .map((i) => {
+          const emails = [...new Set([...(i.emails || []), ...(i.contactDetails?.emails || []), i.email].filter(Boolean).map((e) => String(e).trim().toLowerCase()))];
+          const phone = String(i.phone || i.phoneUnformatted || "").trim();
+          const website = String(i.website || "").trim();
+          const address = String(i.address || [i.street, i.city, i.state].filter(Boolean).join(", ") || "").trim();
+          const category = String(i.categoryName || (i.categories || [])[0] || "").trim();
+          return {
+            bot: "maps",
+            external_id: String(i.placeId || i.cid || i.url || `${i.title}|${address}`).slice(0, 200),
+            name: String(i.title || i.name).slice(0, 200),
+            headline: [category, i.city || i.neighborhood].filter(Boolean).join(" · ").slice(0, 400),
+            profile_url: website.slice(0, 500),
+            post_url: String(i.url || "").slice(0, 500),
+            post_text: [queries[0] && queries[1] && `Found searching “${queries[0]}” in ${queries[1]}.`, i.description].filter(Boolean).join("\n\n").slice(0, 5000),
+            posted_at: null,
+            likes: Number(i.reviewsCount) || 0,
+            comments: 0,
+            run_id: runId,
+            phone: phone.slice(0, 60),
+            email: emails.slice(0, 3).join(", ").slice(0, 300),
+            website: website.slice(0, 500),
+            address: address.slice(0, 500),
+            category: category.slice(0, 120),
+            rating: Number.isFinite(Number(i.totalScore)) && i.totalScore !== null ? Number(i.totalScore) : null,
+            reviews: Number(i.reviewsCount) || 0,
+          };
+        }),
+    countable: (items) => items.length,
+  },
 };
 const botOf = (bot) => BOTS[bot] || null;
+
+/** What a Google Maps search of `count` places costs, roughly (USD). */
+export const mapsCost = (count, emails) => BOTS.maps.startFee + count * (BOTS.maps.price + (emails ? BOTS.maps.contactPrice : 0));
+
+/**
+ * Start a Google Maps search: { category, area, count, emails }. Returns { ok, id } or { ok: false, error }.
+ * The results come back like the other bots' (webhook → syncBotRuns → prospects).
+ */
+export async function startMapsRun({ category, area, count, emails = true }, byId = null) {
+  if (!hasToken()) return { ok: false, error: "Add APIFY_TOKEN in Vercel first." };
+  const what = String(category || "").trim().slice(0, 100);
+  const where = String(area || "").trim().slice(0, 150);
+  const n = Math.min(Math.max(Math.round(Number(count) || 0), 1), 500);
+  if (!what) return { ok: false, error: "Write what to search for (e.g. cafes, gyms, dentists)." };
+  if (!where) return { ok: false, error: "Write the area (e.g. Noida Sector 18, or South Delhi)." };
+  const { data: running } = await db().from("lead_bot_runs").select("id").eq("bot", "maps").eq("status", "running").limit(1);
+  if (running?.length) return { ok: false, error: "A search is already running — wait for it to finish." };
+  // Spending cap: a little over the expected cost, never above $5 a search (the actor needs at least $0.50)
+  const cap = Math.min(5, Math.max(0.5, +(mapsCost(n, emails) * 1.3 + 0.05).toFixed(2)));
+  const hook = Buffer.from(
+    JSON.stringify([{ eventTypes: ["ACTOR.RUN.SUCCEEDED", "ACTOR.RUN.FAILED", "ACTOR.RUN.TIMED_OUT", "ACTOR.RUN.ABORTED"], requestUrl: `${process.env.CRM_URL || "https://inloophub.com"}/api/cron/leadbots` }]),
+  ).toString("base64");
+  try {
+    const { data: run } = await apify(`/acts/${BOTS.maps.actor}/runs?maxTotalChargeUsd=${cap}&webhooks=${encodeURIComponent(hook)}`, {
+      method: "POST",
+      body: JSON.stringify(BOTS.maps.input({ category: what, area: where, count: n, emails })),
+    });
+    const { data, error } = await db()
+      .from("lead_bot_runs")
+      .insert({ bot: "maps", apify_run_id: run.id, dataset_id: run.defaultDatasetId, queries: [what, where, String(n)], created_by: byId })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+    return { ok: true, id: data.id };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
 
 async function apify(path, init = {}) {
   const res = await fetch(`${API}${path}`, {
@@ -401,7 +495,7 @@ export async function syncBotRuns() {
           body: `${fresh
             .slice(0, 3)
             .map((p) => p.name)
-            .join(", ")}${fresh.length > 3 ? ` +${fresh.length - 3} more` : ""} — ${r.bot === "meta" ? `running ads now${r.queries?.[0] ? ` (“${r.queries[0]}”)` : ""}` : `asking for an agency on ${b.label}`}.`,
+            .join(", ")}${fresh.length > 3 ? ` +${fresh.length - 3} more` : ""} — ${r.bot === "maps" ? `${r.queries?.[0] || "businesses"} in ${r.queries?.[1] || "the area"}, from Google Maps` : r.bot === "meta" ? `running ads now${r.queries?.[0] ? ` (“${r.queries[0]}”)` : ""}` : `asking for an agency on ${b.label}`}.`,
           url: b.path,
           tag: `${r.bot}-${r.id}`,
         });
@@ -423,6 +517,7 @@ export async function leadBotsCron() {
   const started = {};
   if (!hasToken()) return { leadBots: synced };
   for (const bot of Object.keys(BOTS)) {
+    if (BOTS[bot].manual) continue; // started from its page only
     const cfg = await botConfig(bot);
     if (!cfg.auto || cfg.migration) continue;
     const every = 24 / Math.min(Math.max(Number(cfg.runsPerDay) || 1, 1), 3);
@@ -463,5 +558,28 @@ export async function botPage(bot, show = "new") {
     ...["new", "lead", "skipped"].map((s) => db().from("prospects").select("id", { count: "exact", head: true }).eq("bot", bot).eq("status", s)),
   ]);
   if (error) return { migration: true, runs: [], prospects: [], counts: {} };
+  return { runs: runs || [], prospects: prospects || [], counts: { new: counts[0].count || 0, lead: counts[1].count || 0, skipped: counts[2].count || 0 } };
+}
+
+/** Google Maps bot page data: { runs, prospects, counts } (migration: true until 047 is run). */
+export async function mapsPage(show = "new") {
+  const [{ data: runs, error: runsError }, { data: prospects, error }, ...counts] = await Promise.all([
+    db()
+      .from("lead_bot_runs")
+      .select("id, status, queries, found, added, cost_usd, error, auto, created_at, finished_at, by:members!lead_bot_runs_created_by_fkey(name)")
+      .eq("bot", "maps")
+      .order("created_at", { ascending: false })
+      .limit(10),
+    db()
+      .from("prospects")
+      .select("id, name, category, phone, email, website, address, rating, reviews, post_url, post_text, status, lead_id, created_at, run_id")
+      .eq("bot", "maps")
+      .eq("status", show)
+      .order("created_at", { ascending: false })
+      .limit(500),
+    ...["new", "lead", "skipped"].map((s) => db().from("prospects").select("id", { count: "exact", head: true }).eq("bot", "maps").eq("status", s)),
+  ]);
+  if (runsError) return { migration: MIGRATION, runs: [], prospects: [], counts: {} };
+  if (error) return { migration: "Run migration 047_maps_bot.sql in Supabase first.", runs: [], prospects: [], counts: {} };
   return { runs: runs || [], prospects: prospects || [], counts: { new: counts[0].count || 0, lead: counts[1].count || 0, skipped: counts[2].count || 0 } };
 }

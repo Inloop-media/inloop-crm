@@ -1,7 +1,7 @@
 // A lead shared in a direct message uses the same fields as a lead in the CRM (New lead form / website),
 // so the sales head can publish it as-is. Plain functions, safe on the server and in the browser.
 
-export const LEAD_SOURCES = ["manual", "call", "referral", "whatsapp", "instagram", "linkedin", "reddit", "meta_ads", "event"];
+export const LEAD_SOURCES = ["manual", "call", "referral", "whatsapp", "instagram", "linkedin", "reddit", "meta_ads", "google_maps", "event"];
 
 const c = (v, max) => String(v ?? "").trim().slice(0, max);
 const joinList = (list) => [...new Set(list.map((x) => String(x || "").trim()).filter(Boolean))].join(", ");

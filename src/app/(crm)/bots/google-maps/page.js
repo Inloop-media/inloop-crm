@@ -1,0 +1,68 @@
+import Link from "next/link";
+import { PageTop } from "@/components/Desk";
+import { MapsResults, MapsRuns, MapsSearch } from "@/components/MapsBot";
+import { requireMember } from "@/lib/auth";
+import { canCreateLead, canUseLeadBots } from "@/lib/permissions";
+import { BOTS, apifyUsage, hasToken, mapsPage, syncBotRuns } from "@/lib/leadBots";
+
+export const metadata = { title: "Google Maps leads" };
+
+const TABS = [
+  ["new", "New"],
+  ["lead", "Made lead"],
+  ["skipped", "Skipped"],
+];
+
+export default async function GoogleMapsBotPage({ searchParams }) {
+  const me = await requireMember(canUseLeadBots);
+  const sp = (await searchParams) || {};
+  const show = TABS.some(([k]) => k === sp.show) ? sp.show : "new";
+  await syncBotRuns().catch(() => {});
+  const [page, usage] = await Promise.all([mapsPage(show), apifyUsage()]);
+  const running = page.runs.some((r) => r.status === "running");
+  const b = BOTS.maps;
+
+  return (
+    <div className="page">
+      <PageTop
+        title="Google Maps leads"
+        sub="Pick a category and an area — get businesses with their phone, email, website and location."
+        right={
+          usage && (
+            <span className="rounded-full bg-panel-2 px-3 py-1.5 text-[12px] text-muted" title="Apify spend this month (all bots)">
+              Apify ${usage.used.toFixed(2)}
+              {usage.limit ? ` of $${usage.limit.toFixed(0)}` : ""} used
+            </span>
+          )
+        }
+      />
+
+      {!hasToken() ? (
+        <p className="card rise p-6 text-[13px] text-muted">
+          Add <code className="rounded bg-panel-2 px-1">APIFY_TOKEN</code> in Vercel to turn this on.
+        </p>
+      ) : page.migration ? (
+        <p className="card rise p-6 text-[13px] text-muted">{page.migration}</p>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="flex min-w-0 flex-col gap-4">
+            <MapsSearch running={running} price={b.price} contactPrice={b.contactPrice} startFee={b.startFee} />
+            <nav className="rise flex gap-1.5">
+              {TABS.map(([k, label]) => (
+                <Link key={k} href={k === "new" ? b.path : `${b.path}?show=${k}`} className={`rounded-full px-3 py-1.5 text-[13px] ${show === k ? "bg-ink text-panel" : "bg-panel-2 text-muted hover:text-ink"}`}>
+                  {label} <span className="tabular-nums opacity-70">{page.counts[k] || 0}</span>
+                </Link>
+              ))}
+            </nav>
+            {page.prospects.length ? (
+              <MapsResults rows={page.prospects} show={show} canOpenLeads={canCreateLead(me)} />
+            ) : (
+              <p className="card rise p-6 text-[13px] text-muted">{show === "new" ? (running ? "Searching… businesses show up here in a minute or two." : "Nothing yet. Start a search above.") : "Nothing here."}</p>
+            )}
+          </div>
+          <MapsRuns runs={page.runs} />
+        </div>
+      )}
+    </div>
+  );
+}

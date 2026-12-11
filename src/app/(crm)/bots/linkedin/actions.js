@@ -7,7 +7,7 @@ import { db } from "@/lib/supabase/server";
 import { addEvents } from "@/lib/leads";
 import { pingLive } from "@/lib/live";
 import { canUseLeadBots } from "@/lib/permissions";
-import { BOTS, MIGRATION, RUNS_PER_DAY, SINCE, startBotRun, syncBotRuns } from "@/lib/leadBots";
+import { BOTS, MIGRATION, RUNS_PER_DAY, SINCE, startBotRun, startMapsRun, syncBotRuns } from "@/lib/leadBots";
 
 const fail = (error) => ({ ok: false, error: String(error?.message || error).slice(0, 300) });
 const NO = "Only admin, the sales head and the tech heads use the lead bots.";
@@ -74,6 +74,7 @@ export async function makeLeadFromProspect(id) {
   if (!p) return fail("Not found.");
   if (p.lead_id) return { ok: true, leadId: p.lead_id };
   if (p.bot === "meta") return metaLead(me, p);
+  if (p.bot === "maps") return mapsLead(me, p);
   const reddit = p.bot === "reddit";
   const [first, ...rest] = String(p.name || (reddit ? "Reddit lead" : "LinkedIn lead")).split(" ");
   const posted = p.posted_at ? new Date(p.posted_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }) : "";
@@ -124,6 +125,47 @@ async function metaLead(me, p) {
   revalidatePath("/leads");
   pingLive("leads");
   done("meta");
+  return { ok: true, leadId: lead.id };
+}
+
+/** Google Maps: start a search — what (category), where (area) and how many. */
+export async function runMapsSearch(input) {
+  const me = await requireMember();
+  if (!canUseLeadBots(me)) return fail(NO);
+  const r = await startMapsRun({ category: input?.category, area: input?.area, count: input?.count, emails: input?.emails !== false }, me.id);
+  if (!r.ok) return r;
+  return done("maps");
+}
+
+/** A business found on Google Maps → a lead with its phone, email and address filled in. */
+async function mapsLead(me, p) {
+  const row = {
+    first_name: String(p.name).slice(0, 100),
+    last_name: "",
+    brand: String(p.name).slice(0, 200),
+    phone: String(p.phone || "").slice(0, 60),
+    email: String(p.email || "").split(",")[0].trim().slice(0, 200),
+    location: String(p.address || "").slice(0, 300),
+    details: [
+      `Found on Google Maps${p.category ? ` (${p.category})` : ""}.`,
+      p.post_text,
+      p.rating ? `Rating: ${p.rating} ★ (${p.reviews} reviews)` : "",
+      p.website && `Website: ${p.website}`,
+      p.email && p.email.includes(",") && `Other emails: ${p.email}`,
+      p.post_url && `Google Maps: ${p.post_url}`,
+    ]
+      .filter(Boolean)
+      .join("\n")
+      .slice(0, 8000),
+    source: "google_maps",
+  };
+  const { data: lead, error } = await db().from("leads").insert(row).select("id").single();
+  if (error) return fail(error);
+  await addEvents(lead.id, me.id, [{ type: "created", data: { source: "google_maps" } }]);
+  await db().from("prospects").update({ status: "lead", lead_id: lead.id, acted_by: me.id, acted_at: new Date().toISOString() }).eq("id", p.id);
+  revalidatePath("/leads");
+  pingLive("leads");
+  done("maps");
   return { ok: true, leadId: lead.id };
 }
 
