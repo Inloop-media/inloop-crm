@@ -459,7 +459,7 @@ function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete 
                   </div>
                   <button
                     type="button"
-                    disabled={!who || pending || given || Boolean(assignBlock) || (raw && (!raw.assignee_id || !raw.brief.trim()))}
+                    disabled={!who || pending || given || Boolean(assignBlock) || (raw && !raw.assignee_id)}
                     onClick={() =>
                       run(async () => {
                         // Notes typed but not saved yet go along with the task
@@ -480,12 +480,12 @@ function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete 
                   >
                     <Icon name="tasks" size={13} /> {given && !pending ? "Assigned" : uploading || (pending ? "Assigning…" : raw ? "Assign + ask Production" : "Assign as task")}
                   </button>
-                  {!given && !pending && (assignBlock || !who || (raw && (!raw.assignee_id || !raw.brief.trim()))) ? (
+                  {!given && !pending && (assignBlock || !who || (raw && !raw.assignee_id)) ? (
                     <p className="text-[11.5px] font-medium text-rose-400">
-                      {assignBlock ? assignBlock : !who ? "Pick who makes it (at the top) to assign." : !raw.assignee_id ? "Pick who from Production shoots it." : "Write “What to shoot” for Production to assign."}
+                      {assignBlock ? assignBlock : !who ? "Pick who makes it (at the top) to assign." : "Pick who from Production shoots it."}
                     </p>
                   ) : (
-                    <p className="text-[11px] text-muted">The whole brief (direction, copy, references) and the notes go into the task.</p>
+                    <p className="text-[11px] text-muted">The whole brief (direction, copy, references) and the notes go into the task{raw ? " — and the same brief goes to Production" : ""}.</p>
                   )}
                 </div>
               ) : (

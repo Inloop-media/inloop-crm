@@ -6,7 +6,8 @@ import Link from "next/link";
 import Icon from "@/components/Icon";
 import ShowMore from "@/components/ShowMore";
 import { Avatar, tint } from "@/components/ui";
-import { KIND_COLOR, OPEN_TASK, TASK_STATUSES, fromCalendar, taskKindLabel } from "@/lib/constants";
+import { KIND_COLOR, OPEN_TASK, TASK_STATUSES, fromCalendar, postDateOf, taskKindLabel } from "@/lib/constants";
+const postShort = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short" });
 
 const IST = "Asia/Kolkata";
 const dayKey = (d) => new Date(d).toLocaleDateString("en-CA", { timeZone: IST });
@@ -104,7 +105,7 @@ export function TaskRow({ t, mine = false, action = null, showBrand = true }) {
           <span className="flex items-center gap-1.5 truncate text-[11.5px] text-muted">
             {fromCalendar(t) && (
               <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-sky-500/10 px-1 text-[10.5px] font-medium text-sky-600 dark:text-sky-400">
-                <Icon name="calendar" size={10} /> Calendar
+                <Icon name="calendar" size={10} /> {postDateOf(t) ? `Posts ${postShort.format(new Date(`${postDateOf(t)}T00:00:00Z`))}` : "Calendar"}
               </span>
             )}
             <span className="truncate">

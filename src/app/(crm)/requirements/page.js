@@ -2,6 +2,9 @@
 import { FilterPills, PageTop } from "@/components/Desk";
 import RequirementBoard, { NewRequirement } from "@/components/RequirementBoard";
 import { requireMember } from "@/lib/auth";
+import { listBrands } from "@/lib/brands";
+import { canAssignTasks } from "@/lib/permissions";
+import { listMakers } from "@/lib/tasks";
 import { OPEN_REQ, listRequirements, memberNames, passTargets, recipients, requirementCounts } from "@/lib/requirements";
 
 export const metadata = { title: "Requirements" };
@@ -19,6 +22,9 @@ export default async function RequirementsPage({ searchParams }) {
   const { items, missing } = await listRequirements(me, box);
   const openCount = items.filter((r) => OPEN_REQ.includes(r.status)).length;
   const shown = items.filter((r) => (show === "open" ? OPEN_REQ.includes(r.status) : !OPEN_REQ.includes(r.status)));
+  // Managers / CBOs can hand a requirement to someone in their team as a task
+  const [brands, people] = canAssignTasks(me) && box !== "sent" ? await Promise.all([listBrands(), listMakers(me)]) : [[], []];
+  const taskSetup = people.length ? { brands: brands.filter((b) => b.stage === "active").map((b) => ({ id: b.id, name: b.name })).sort((a, b) => a.name.localeCompare(b.name)), people: people.map((p) => ({ id: p.id, name: p.name, open: p.open || 0 })) } : null;
   const names = await memberNames(items.flatMap((r) => [r.from_id, ...(r.history || []).flatMap((h) => [h.by, h.to, h.for])]));
   const href = (p) => `/requirements?${new URLSearchParams({ box, show, ...p })}`;
 
@@ -47,7 +53,7 @@ export default async function RequirementsPage({ searchParams }) {
       {missing ? (
         <p className="card p-6 text-sm text-muted">Requirements aren&apos;t set up yet — run migration 019 in Supabase.</p>
       ) : (
-        <RequirementBoard key={`${box}-${show}`} items={shown} meId={me.id} staff={staff} admin={me.role === "admin"} recipients={passTo} names={names} openId={sp.open} box={box} show={show} />
+        <RequirementBoard key={`${box}-${show}`} items={shown} meId={me.id} staff={staff} admin={me.role === "admin"} recipients={passTo} names={names} openId={sp.open} box={box} show={show} taskSetup={taskSetup} />
       )}
       {!to.length && box === "sent" && !missing && (
         <p className="mt-4 text-center text-xs text-muted">You don&apos;t have a team lead or manager yet. Once you&apos;re in a group with one (Team page), you can send them requirements.</p>

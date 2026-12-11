@@ -10,8 +10,10 @@ import { HoldPanel, LeadReviewPanel, MainAction, ReviewPanel, TaskAdmin, TaskFil
 import DriveUploads from "@/components/DriveUploads";
 import FeedbackEdit from "@/components/FeedbackEdit";
 import PostKit from "@/components/PostKit";
-import { KIND_COLOR, OPEN_TASK, TASK_STATUSES, taskKindLabel } from "@/lib/constants";
-import { ago, fmtDateTime } from "@/lib/format";
+import RawActions from "@/components/RawActions";
+import RawRequest from "@/components/RawRequest";
+import { KIND_COLOR, OPEN_TASK, TASK_STATUSES, postDateOf, taskKindLabel } from "@/lib/constants";
+import { ago } from "@/lib/format";
 
 export const EVENT = {
   created: (d) => `gave it to ${d.to || "—"}`,
@@ -41,6 +43,8 @@ export const EVENT = {
   reassign: (d) => `gave revision ${d.revision || ""}`,
   raw_requested: (d) => `asked ${d.to || "Production"} for ${d.what || "raw files"}`,
   raw_ready: () => "uploaded the raw files from the shoot",
+  reshoot: (d) => `asked ${d.to || "Production"} for a re-shoot`,
+  from_requirement: (d) => `made it from ${d.from ? `${d.from.split(" ")[0]}'s` : "a"} requirement — once approved, it goes back to them`,
   posted: () => "marked it posted",
   unposted: (d) => `undid the post${d.reason ? ` — “${d.reason}”` : ""}`,
 };
@@ -53,8 +57,9 @@ const RAW_STATE = {
 };
 const rawReady = (r) => ["completed", "client_rejected", "sent_to_client", "done"].includes(r.status);
 
-/** The raw photos / footage asked from Production for this task, with what they uploaded. */
-function RawFiles({ raws }) {
+/** The raw photos / footage asked from Production for this task, with what they uploaded. `act`: the viewer may
+ * ask Production for an update or a re-shoot (the person doing the task, managers). */
+function RawFiles({ raws, act = false }) {
   return (
     <section className="rounded-[22px] border border-line bg-panel p-6 shadow-[0_1px_2px_rgb(16_24_40/0.04),0_8px_24px_-12px_rgb(16_24_40/0.12)]">
       <header className="mb-4 flex items-baseline justify-between gap-3">
@@ -110,6 +115,27 @@ function RawFiles({ raws }) {
                   <Linkify text={n.data.text} />
                 </p>
               ))}
+              {r.status === "revision" && r.feedback && (
+                <p className="mt-3 whitespace-pre-wrap rounded-xl bg-rose-500/[0.07] px-3 py-2.5 text-[13px] text-ink/85">
+                  <span className="mb-0.5 block text-[11px] text-rose-500">Re-shoot asked</span>
+                  <Linkify text={r.feedback} />
+                </p>
+              )}
+              {r.ask && (
+                <div className="mt-3 rounded-xl bg-panel px-3 py-2.5 text-[12.5px]">
+                  <p className="text-muted">
+                    {r.ask.by.split(" ")[0]} asked {r.assignee?.name.split(" ")[0] || "Production"} · {stamp(r.ask.at)}
+                  </p>
+                  <p className="mt-0.5 whitespace-pre-wrap break-words">{r.ask.text}</p>
+                  {r.ask.reply ? (
+                    <p className="mt-1.5 whitespace-pre-wrap break-words border-l-2 border-emerald-500 pl-2">
+                      <span className="text-emerald-500">{r.assignee?.name.split(" ")[0]}:</span> <Linkify text={r.ask.reply.text} />
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-amber-500">No reply yet</p>
+                  )}
+                </div>
+              )}
               {media.length > 0 ? (
                 <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
                   {media.map((f) => (
@@ -128,6 +154,7 @@ function RawFiles({ raws }) {
                 !links.length &&
                 !notes.length && <p className="mt-3 rounded-xl border border-dashed border-line-strong px-3 py-2.5 text-[12px] text-faint">Files show up here when {r.assignee?.name.split(" ")[0] || "they"} uploads them.</p>
               )}
+              {act && <RawActions raw={r} ready={ready} />}
             </li>
           );
         })}
@@ -141,6 +168,10 @@ const STEP_OF = { assigned: 0, revision: 0, in_progress: 1, completed: 2, client
 const IST = "Asia/Kolkata";
 const dueFmt = new Intl.DateTimeFormat("en-IN", { timeZone: IST, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const nowMs = () => Date.now();
+const stampFmt = new Intl.DateTimeFormat("en-IN", { timeZone: IST, day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+/** "11 Dec 2026, 4:05 pm" — when a step was taken. */
+const stamp = (d) => stampFmt.format(new Date(d));
+const postFmt = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
 
 /** Where the task is: To do → In progress → Submitted → With client → Approved. */
 function Stepper({ status }) {
@@ -202,7 +233,7 @@ function Card({ title, sub, children, className = "" }) {
  *   admin   can step in for anyone: the team lead's check, or the person doing it
  *   people  who it can be given to (for heads)
  */
-export default function TaskView({ task, head, mine, leadCheck = false, ask = { targets: [], list: [], mine: null }, admin = false, people = [], editFeedback = false }) {
+export default function TaskView({ task, head, mine, leadCheck = false, ask = { targets: [], list: [], mine: null }, admin = false, people = [], editFeedback = false, crew = [] }) {
   // Files sent with the latest "send back" show with what to change; the rest are the brief's
   const backAt = task.events.find((e) => ["send_back", "client_changes", "reassign"].includes(e.type))?.created_at || "";
   const isFeedbackFile = (f) => f.role === "reference" && task.revision > 0 && f.revision === task.revision && backAt && Date.parse(f.created_at) >= Date.parse(backAt);
@@ -215,6 +246,8 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
   const lateDays = lateMs > 0 ? Math.floor(lateMs / 864e5) : -1;
   const heldBy = task.events.find((e) => e.type === "hold")?.actor?.name || "";
   const raws = task.raws || [];
+  // The day the post goes live on the brand's calendar (tasks given from the content calendar)
+  const postOn = postDateOf(task);
   const waitingRaw = raws.filter((r) => !rawReady(r));
   const back = head ? { href: "/tasks", label: "Tasks" } : { href: "/tasks", label: "My tasks" };
 
@@ -246,6 +279,11 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
               {task.priority === "high" && <span className="rounded-lg bg-rose-500/10 px-2 py-1 text-[11.5px] font-semibold text-rose-500">Urgent</span>}
               {lateDays >= 0 && <span className="rounded-lg bg-rose-500/10 px-2 py-1 text-[11.5px] font-semibold text-rose-500">{lateDays ? `${lateDays} day${lateDays > 1 ? "s" : ""} late` : "Late"}</span>}
               {task.revision > 0 && <span className="rounded-lg bg-panel-2 px-2 py-1 text-[11.5px] font-semibold text-muted">Version {task.revision + 1}</span>}
+              {postOn && task.status !== "done" && (
+                <span className="flex items-center gap-1 rounded-lg bg-sky-500/10 px-2 py-1 text-[11.5px] font-semibold text-sky-600 dark:text-sky-400">
+                  <Icon name="calendar" size={11} /> Goes live {postFmt.format(new Date(`${postOn}T00:00:00Z`))}
+                </span>
+              )}
             </div>
             <h1 className="relative mt-3 text-[30px] font-semibold leading-tight tracking-[-0.025em] md:text-[34px]">{task.title}</h1>
             <div className="relative mt-7">
@@ -303,7 +341,8 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
             </section>
           )}
 
-          {raws.length > 0 && <RawFiles raws={raws} />}
+          {raws.length > 0 && <RawFiles raws={raws} act={mine || head} />}
+          {head && crew.length > 0 && !["shoot", "posting"].includes(task.kind) && OPEN_TASK.includes(task.status) && <RawRequest task={task} crew={crew} mine={mine} />}
 
           {(task.notes || (task.instructions || []).length > 0) && (
             <section className="rounded-[22px] border border-amber-500/30 bg-amber-500/[0.07] p-6">
@@ -333,7 +372,7 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
               {task.brief && <p className="whitespace-pre-wrap break-words text-[14.5px] leading-relaxed text-ink/85"><Linkify text={task.brief} /></p>}
               {refs.length > 0 && (
                 <div className={task.brief ? "mt-5" : ""}>
-                  <p className="mb-2 text-[12px] font-medium text-muted">Files from {task.assigner?.name.split(" ")[0] || "the person who gave it"}</p>
+                  <p className="mb-2 text-[12px] font-medium text-muted">{task.forTask ? "References from the post's brief" : `Files from ${task.assigner?.name.split(" ")[0] || "the person who gave it"}`}</p>
                   <ul className="grid gap-2 sm:grid-cols-2">
                     {refs.map((f) => (
                       <li key={f.id}>
@@ -374,8 +413,8 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
                       <span className="font-medium">{e.actor?.name || e.data?.by || "CRM"}</span> <span className="text-ink/75">{(EVENT[e.type] || (() => e.type))(e.data || {})}</span>
                     </p>
                     {(e.data?.feedback || e.data?.reason || (["note", "ask", "ask_reply"].includes(e.type) && e.data?.text)) && <p className="mt-1.5 max-h-64 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words rounded-xl bg-panel-2 px-3 py-2 text-[13px] text-ink/80"><Linkify text={e.data.feedback || e.data.reason || e.data.text} /></p>}
-                    <p className="mt-0.5 text-[11.5px] text-faint" title={fmtDateTime(e.created_at)}>
-                      {ago(e.created_at)}
+                    <p className="mt-0.5 text-[11.5px] text-faint">
+                      {stamp(e.created_at)} <span className="text-faint/70">· {ago(e.created_at)}</span>
                     </p>
                   </div>
                 </li>
@@ -437,6 +476,14 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
             <Prop label="Due">
               {task.due_at ? <span className={lateDays >= 0 ? "font-medium text-rose-500" : ""}>{dueFmt.format(new Date(task.due_at))}</span> : <span className="text-faint">No date</span>}
             </Prop>
+            {postOn && (
+              <Prop label="Post date">
+                <span className="flex flex-col">
+                  <span className="font-medium">{postFmt.format(new Date(`${postOn}T00:00:00Z`))}</span>
+                  <span className="text-[11.5px] text-muted">When it goes live — plan around it if you&apos;re running late</span>
+                </span>
+              </Prop>
+            )}
             <Prop label="Priority">
               <span className="flex items-center gap-1.5">
                 <span className={`h-2 w-2 rounded-full ${task.priority === "high" ? "bg-rose-500" : task.priority === "low" ? "bg-slate-400" : "bg-amber-400"}`} />

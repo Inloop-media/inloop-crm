@@ -34,11 +34,18 @@ export function FilterPills({ items, className = "" }) {
           key={it.href}
           href={it.href}
           scroll={false}
-          className={`flex shrink-0 items-center gap-1.5 rounded-full py-1.5 pl-3 text-[12px] font-medium transition ${it.count === undefined ? "pr-3" : "pr-1.5"} ${it.on ? "bg-solid text-on-solid" : "text-muted hover:text-ink"}`}
+          className={`flex shrink-0 items-center gap-1.5 rounded-full py-1.5 pl-3 text-[12px] font-medium transition ${it.count === undefined ? "pr-3" : "pr-1.5"} ${it.on ? "bg-solid text-on-solid" : it.alert ? "bg-rose-500/12 text-rose-600 ring-1 ring-rose-500/40 hover:bg-rose-500/20 dark:text-rose-400" : "text-muted hover:text-ink"}`}
         >
+          {/* alert: something waiting on you (e.g. tasks given to a manager) — hard to miss */}
+          {it.alert && !it.on && (
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-500 opacity-60" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-rose-500" />
+            </span>
+          )}
           {it.label}
           {it.count !== undefined && (
-            <span className={`grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${it.on ? "bg-white/20" : "bg-panel-2 text-muted"}`}>{it.count}</span>
+            <span className={`grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${it.on ? "bg-white/20" : it.alert ? "bg-rose-500 text-white" : "bg-panel-2 text-muted"}`}>{it.count}</span>
           )}
         </Link>
       ))}

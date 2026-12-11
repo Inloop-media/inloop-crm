@@ -68,7 +68,7 @@ export function AskPanel({ taskId, status, late, targets, asks }) {
           onSubmit={(e) => {
             e.preventDefault();
             send(
-              () => askUpdate(taskId, person.id, text),
+              () => askUpdate(person.taskId || taskId, person.id, text),
               () => {
                 setOpen(false);
                 setText("");

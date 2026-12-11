@@ -17,6 +17,11 @@ async function allowed(file, task) {
   const me = await getCurrentMember();
   if (me) {
     if (canSeeTask(me, task) || (task.status === "done" && canSeeBrands(me))) return true;
+    // Production shooting for this task sees its brief's reference files
+    if (file.role === "reference") {
+      const { count } = await db().from("tasks").select("id", { count: "exact", head: true }).eq("for_task_id", task.id).eq("assignee_id", me.id);
+      if (count) return true;
+    }
     if (!task.for_task_id || file.role !== "deliverable") return false;
     const { data: parent } = await db().from("tasks").select(TASK).eq("id", task.for_task_id).maybeSingle();
     return Boolean(parent && canSeeTask(me, parent));

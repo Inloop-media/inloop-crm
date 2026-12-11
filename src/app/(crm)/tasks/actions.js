@@ -12,6 +12,7 @@ import { MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, RAW_WHAT, TASK_KINDS, TASK
 import { askTargets, asksOf } from "@/lib/updateAsks";
 import { canAskUpdate, canAssignTasks, canPostContent, canReviewTask, canSeeCalendar, isOpsHead } from "@/lib/permissions";
 import { postingKit, queuePosting } from "@/lib/posting";
+import { closeRequirementFromTask } from "@/lib/requirements";
 
 const str = (v, max = 4000) => String(v ?? "").trim().slice(0, max);
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
@@ -66,6 +67,33 @@ function refresh(task) {
   revalidatePath(`/brands/${task.brand_id}`);
   revalidatePath("/brands");
   revalidatePath("/");
+}
+
+/**
+ * Sent back for changes: a "Revised" folder (then "Revised 2", …) inside the task's work folder on Drive, shown
+ * first on the task — so everyone knows which files are the latest to share with the client and post. Older
+ * revised folders are marked as old. Nothing happens when the task has no Drive folders.
+ */
+async function revisedFolder(task, revision, memberId) {
+  try {
+    const { data: dirs } = await db().from("task_folders").select("id, drive_id, path, note, sort").eq("task_id", task.id).order("sort");
+    if (!dirs?.length) return;
+    const isRevised = (f) => /(^| \/ )Revised( \d+)?$/.test(f.path);
+    const work = dirs.filter((f) => !isRevised(f));
+    // The post's folder (Edited for a reel); a shoot's own Raw folder
+    const home = (task.kind === "shoot" ? work[0] : work.find((f) => !/ raw$/i.test(f.path))) || work[0];
+    if (!home || !(await driveConnection())?.root_id) return;
+    const old = dirs.filter(isRevised);
+    const n = old.length + 1;
+    const made = await ensurePath(task.brand, [...home.path.split(" / ").filter(Boolean), n === 1 ? "Revised" : `Revised ${n}`], memberId);
+    if (old.length) await db().from("task_folders").update({ note: "Older revision — don't share or post from here" }).in("id", old.map((f) => f.id));
+    await db()
+      .from("task_folders")
+      .insert({ task_id: task.id, drive_id: made.drive_id, path: made.path, note: `Revision ${revision} — upload the changed files here. Share and post from this folder.`, sort: -n })
+      .then(() => {}, () => {});
+  } catch (err) {
+    console.error("Revised folder failed:", err.message);
+  }
 }
 
 /* ------------------------------ Heads ------------------------------ */
@@ -123,8 +151,13 @@ export async function requestRaw(forId, input) {
   if (!assignee) return { ok: false, error: "Pick someone from the Production team." };
   const due = dueAt(input.due_at);
   if (due === undefined) return { ok: false, error: "The due date isn't valid." };
-  const brief = str(input.brief, 8000);
-  if (!brief) return { ok: false, error: "Write what to shoot — the brief." };
+  // Production gets the same brief as the designer / editor (and the post's notes); anything the manager
+  // writes for the shoot goes on top
+  const extra = str(input.brief, 4000);
+  const { data: post } = await db().from("calendar_items").select("notes").eq("task_id", task.id).limit(1);
+  const postNotes = str(post?.[0]?.notes, 2000);
+  const brief = [extra && `For the shoot:\n${extra}`, task.brief && `${extra ? "The post's brief" : "Brief"}:\n${task.brief}`, postNotes && !task.brief.includes(postNotes) && `Notes:\n${postNotes}`].filter(Boolean).join("\n\n").slice(0, 8000);
+  if (!brief) return { ok: false, error: "Write what to shoot — the task has no brief to send." };
 
   const row = {
     brand_id: task.brand_id,
@@ -334,6 +367,7 @@ export async function reviewTask(id, action, { feedback = "", assignee_id, due_a
   const { error } = await db().from("tasks").update(changes).eq("id", id).eq("status", from);
   if (error) return { ok: false, error: /status_check/.test(error.message) ? "Run migration 028_ready_for_client.sql in Supabase first." : error.message };
   await logTask(id, me.id, action, { feedback: note || undefined, to: changes.assignee_id && changes.assignee_id !== task.assignee_id ? "new" : undefined, revision: changes.revision });
+  if (changes.status === "revision") await revisedFolder(task, changes.revision, me.id);
   // Admin decided before the team lead checked it: the lead should know it isn't waiting on them any more
   if (me.role === "admin" && from === "completed") {
     const [flag] = await withLeadFlags([task]);
@@ -355,6 +389,14 @@ export async function reviewTask(id, action, { feedback = "", assignee_id, due_a
         sent_to_client: ["Shared with the client", `${first} shared ${who}'s work with the client.`],
       }[changes.status];
       after(() => notifyTask([assigner], task, msg[0], msg[1]));
+    }
+  }
+  // Made from a requirement: once approved, the work goes straight back to whoever asked for it
+  if (["done", "ready"].includes(changes.status)) {
+    const req = await closeRequirementFromTask({ ...task, ...changes }, me).catch(() => null);
+    if (req) {
+      revalidatePath("/requirements");
+      pingLive("requirements");
     }
   }
   // A content-calendar post approved for good goes to the Social Media team to post
@@ -454,6 +496,7 @@ export async function leadReview(id, action, feedback = "") {
     const { error } = await db().from("tasks").update({ status: "revision", revision: task.revision + 1, feedback: note, lead_ok_at: null, lead_ok_by: null, updated_at: now, due_soon_notified_at: null, overdue_notified_at: null }).eq("id", id);
     if (error) return { ok: false, error: error.message };
     await logTask(id, me.id, "send_back", { feedback: note, revision: task.revision + 1 });
+    await revisedFolder(task, task.revision + 1, me.id);
     if (task.assignee_id && task.assignee_id !== me.id) after(() => notifyTask([task.assignee_id], task, `Revision needed — ${first}`, note.slice(0, 140)));
   } else return { ok: false, error: "Unknown action." };
   refresh(task);
@@ -463,9 +506,11 @@ export async function leadReview(id, action, feedback = "") {
 /** Admin / CBOs: ask someone on the task for an update. They're told and answer on the task or from their home. */
 export async function askUpdate(id, toId, text) {
   const me = await requireMember();
-  if (!canAskUpdate(me)) return { ok: false, error: "Only admin and the CBOs ask for updates." };
   const task = await loadTask(id);
   if (!task) return { ok: false, error: "Task not found." };
+  // A shoot: the designer / editor waiting on it can ask Production too (from their task's Raw card)
+  const waiting = task.kind === "shoot" && task.for_task_id ? (await loadTask(task.for_task_id))?.assignee_id === me.id : false;
+  if (!canAskUpdate(me) && !(task.kind === "shoot" && canAssignTasks(me)) && !waiting) return { ok: false, error: "Only admin and the CBOs ask for updates." };
   if (task.status === "done") return { ok: false, error: "This task is already done." };
   const to = (await askTargets(task, me.id)).find((t) => t.id === toId);
   if (!to) return { ok: false, error: "Pick who to ask." };
@@ -474,6 +519,40 @@ export async function askUpdate(id, toId, text) {
   await logTask(id, me.id, "ask", { to: to.id, to_name: to.name, text: q });
   after(() => notifyTask([to.id], task, `❓ ${me.name.split(" ")[0]} wants an update`, q.slice(0, 140)));
   refresh(task);
+  return { ok: true };
+}
+
+/**
+ * Production as the middle step: the designer / editor (or a manager) asks for a re-shoot from the main task.
+ * The shoot goes back to Production as a revision with the note; a "Revised" Drive folder is made for it.
+ */
+export async function askReshoot(shootId, text) {
+  const me = await requireMember();
+  const shoot = await loadTask(shootId);
+  if (!shoot || shoot.kind !== "shoot" || !shoot.for_task_id) return { ok: false, error: "Shoot not found." };
+  const main = await loadTask(shoot.for_task_id);
+  if (!main || (main.assignee_id !== me.id && !canAssignTasks(me))) return { ok: false, error: "Only the person doing the task or a manager can ask for a re-shoot." };
+  if (!["completed", "ready", "sent_to_client", "client_rejected", "done"].includes(shoot.status)) return { ok: false, error: "They haven't uploaded yet — ask for an update instead." };
+  const note = str(text, 4000);
+  if (!note) return { ok: false, error: "Write what to change in the shoot." };
+  const now = new Date().toISOString();
+  const revision = shoot.revision + 1;
+  const { error } = await db()
+    .from("tasks")
+    .update({ status: "revision", revision, feedback: note, done_at: null, updated_at: now, due_soon_notified_at: null, overdue_notified_at: null })
+    .eq("id", shoot.id)
+    .eq("status", shoot.status);
+  if (error) return { ok: false, error: error.message };
+  await db().from("tasks").update({ lead_ok_at: null, lead_ok_by: null }).eq("id", shoot.id).then(() => {}, () => {});
+  await Promise.all([logTask(shoot.id, me.id, "send_back", { feedback: note, revision }), logTask(main.id, me.id, "reshoot", { to: shoot.assignee?.name, feedback: note })]);
+  await revisedFolder(shoot, revision, me.id);
+  const first = me.name.split(" ")[0];
+  after(async () => {
+    if (shoot.assignee_id && shoot.assignee_id !== me.id) await notifyTask([shoot.assignee_id], shoot, `🎬 Re-shoot asked — ${first}`, note.slice(0, 140));
+    if (main.assignee_id && main.assignee_id !== me.id) await notifyTask([main.assignee_id], main, `${first} asked Production for a re-shoot`, note.slice(0, 140));
+  });
+  refresh(shoot);
+  refresh(main);
   return { ok: true };
 }
 

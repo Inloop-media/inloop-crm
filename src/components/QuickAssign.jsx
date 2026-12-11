@@ -108,7 +108,6 @@ export default function QuickAssign({ brands, people, defaultBrand = "", label =
     e.preventDefault();
     if (!ready) return setError(!f.title.trim() ? "Write what needs to be made." : !f.brand ? "Pick the brand." : "Pick who does it.");
     if (raw && !raw.assignee_id) return setError("Pick who in Production shoots it.");
-    if (raw && !raw.brief.trim()) return setError("Write what Production should shoot.");
     start(async () => {
       setError("");
       const res = await createTask(f.brand, f);
@@ -324,7 +323,8 @@ export default function QuickAssign({ brands, people, defaultBrand = "", label =
                         </div>
                       </div>
                       <div>
-                        <Label htmlFor="qa-raw">What to shoot</Label>
+                        <Label htmlFor="qa-raw">Anything extra for the shoot (optional)</Label>
+                        <p className="mb-2 text-[11.5px] text-muted">Production gets this task&apos;s brief and references automatically.</p>
                         <textarea
                           id="qa-raw"
                           className="field resize-y"

@@ -2,6 +2,7 @@
 // dropdowns, not long pill rows), three numbers, then one list per stage. Empty stages hide.
 import Link from "next/link";
 import { Avatar, Panel } from "@/components/ui";
+import Icon from "@/components/Icon";
 import { FilterPills, PageTop, Section } from "@/components/Desk";
 import TaskBoard from "@/components/TaskBoard";
 import TaskDesk from "@/components/TaskDesk";
@@ -125,7 +126,10 @@ export default async function TasksPage({ searchParams }) {
   const people = whole ? everyone : everyone.filter((p) => team.includes(p.id) || p.id === me.id);
   const active = brands.filter((b) => b.stage === "active").map((b) => ({ id: b.id, name: b.name }));
   const myOpen = mine.filter((t) => t.status !== "done").length;
-  const views = [{ id: "list", label: "List" }, { id: "board", label: "Board" }, { id: "team", label: "Team" }, ...(mine.length ? [{ id: "mine", label: "Mine", count: myOpen }] : [])];
+  const views = [{ id: "list", label: "List" }, { id: "board", label: "Board" }, { id: "team", label: "Team" }, ...(mine.length ? [{ id: "mine", label: "Assigned to me", count: myOpen, alert: myOpen > 0 }] : [])];
+  // Tasks given to a manager / CBO / team lead themselves: called out so they aren't missed
+  const myTodo = mine.filter((t) => OPEN_TASK.includes(t.status));
+  const myLate = myTodo.filter(overdue).length;
   const current = views.find((t) => t.id === view)?.id || "list";
   const keep = {
     ...(current !== "list" && { view: current }),
@@ -146,6 +150,7 @@ export default async function TasksPage({ searchParams }) {
               items={views.map((v) => ({
                 label: v.label,
                 count: v.count,
+                alert: v.alert,
                 href: href({ view: v.id === "list" ? "" : v.id }),
                 on: current === v.id,
               }))}
@@ -154,6 +159,27 @@ export default async function TasksPage({ searchParams }) {
           </>
         }
       />
+
+      {current !== "mine" && myTodo.length > 0 && (
+        <Link
+          href={href({ view: "mine" })}
+          className="rise mb-4 flex items-center gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/[0.07] px-4 py-3 transition hover:bg-rose-500/[0.12]"
+        >
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-rose-500 text-white">
+            <Icon name="tasks" size={15} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14px] font-medium">
+              {myTodo.length} task{myTodo.length > 1 ? "s are" : " is"} assigned to you
+              {myLate > 0 && <span className="text-rose-500"> · {myLate} late</span>}
+            </span>
+            <span className="block truncate text-[12px] text-muted">{myTodo.slice(0, 3).map((t) => t.title).join(" · ")}</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-rose-600 dark:text-rose-400">
+            Open <Icon name="arrow" size={13} />
+          </span>
+        </Link>
+      )}
 
       {showFilters && (
         <TaskDesk

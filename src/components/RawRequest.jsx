@@ -118,11 +118,11 @@ export default function RawRequest({ task, crew = [], mine = false }) {
       </div>
 
       <div>
-        <label className="mb-1.5 block text-[12px] font-medium text-muted">What to shoot</label>
+        <label className="mb-1.5 block text-[12px] font-medium text-muted">Anything extra for the shoot (optional)</label>
+        <p className="mb-1.5 text-[11.5px] text-muted">This task&apos;s brief and references go to them automatically.</p>
         <textarea
           className="field resize-y"
-          rows={4}
-          required
+          rows={3}
           value={f.brief}
           onChange={(e) => setF((v) => ({ ...v, brief: e.target.value }))}
           placeholder={video ? "e.g. 3 product shots in motion, 10–15 sec each, vertical 9:16, natural light…" : "e.g. Front + side shots of the new pack on a white background, 4–5 lifestyle shots…"}
@@ -183,7 +183,7 @@ export default function RawRequest({ task, crew = [], mine = false }) {
       </div>
 
       {error && <p className="text-[12.5px] text-rose-500">{error}</p>}
-      <button disabled={pending || !f.brief.trim()} className="btn-primary btn-sm justify-center">
+      <button disabled={pending || !f.assignee_id} className="btn-primary btn-sm justify-center">
         {status || (pending ? "Sending…" : `Send to ${crew.find((p) => p.id === f.assignee_id)?.name.split(" ")[0] || "Production"}`)} <Icon name="arrow" size={13} />
       </button>
     </form>
@@ -254,9 +254,8 @@ export function RawToggle({ value, onChange, kind, who = "", brandId = "" }) {
               ))}
             </div>
           </div>
-          <label className="-mb-1 text-[12px] font-medium text-muted">
-            What to shoot <span className="text-rose-400">*</span>
-          </label>
+          <label className="-mb-1 text-[12px] font-medium text-muted">Anything extra for the shoot (optional)</label>
+          <p className="-mb-1 text-[11px] text-muted">The post&apos;s brief and references go to Production automatically.</p>
           <textarea
             className="field resize-y"
             rows={3}

@@ -54,13 +54,19 @@ function Folder({ task, folder, files, canUpload, onUpload, busy, canShare }) {
   const input = useRef(null);
   const parts = folder.path.split(" / ");
   const name = parts.pop() || "Brand folder";
+  // Folders made when the work was sent back: the newest one is what gets shared and posted
+  const revised = /^Revised( \d+)?$/.test(name);
+  const old = revised && String(folder.note || "").startsWith("Older revision");
   return (
-    <li className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-panel-2/40 p-3.5">
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-400/15 text-amber-500">
+    <li className={`flex flex-wrap items-center gap-3 rounded-2xl border p-3.5 ${revised && !old ? "border-emerald-500/50 bg-emerald-500/[0.06]" : "border-line bg-panel-2/40"} ${old ? "opacity-60" : ""}`}>
+      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${revised && !old ? "bg-emerald-500/15 text-emerald-500" : "bg-amber-400/15 text-amber-500"}`}>
         <Icon name="board" size={17} />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[14px] font-medium">{name}</div>
+        <div className="flex items-center gap-2 truncate text-[14px] font-medium">
+          {name}
+          {revised && !old && <span className="rounded-full bg-emerald-500 px-2 py-px text-[10.5px] font-semibold text-white">Latest</span>}
+        </div>
         {parts.length > 0 && <div className="truncate text-[11px] text-faint">{parts.join(" / ")}</div>}
         {folder.note && <div className="mt-1 text-[12.5px] text-ink/80">“{folder.note}”</div>}
         {files.length > 0 && (

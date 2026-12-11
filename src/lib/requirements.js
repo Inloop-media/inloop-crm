@@ -319,3 +319,37 @@ export async function memberNames(ids) {
   const { data } = await db().from("members").select("id, name").in("id", list);
   return Object.fromEntries((data || []).map((m) => [m.id, m.name]));
 }
+
+/** The step where the requirement was handed to someone as a task, or null. */
+export const taskStep = (r) => [...(r.history || [])].reverse().find((h) => h.type === "task") || null;
+
+/**
+ * A task made from a requirement was approved by whoever gave it (the person the requirement was sent to): the
+ * requirement is done and the approved files go straight back to the person who asked. Nothing when the task
+ * wasn't made from a requirement.
+ */
+export async function closeRequirementFromTask(task, me) {
+  const { data: rows, error } = await db()
+    .from("requirements")
+    .select("*")
+    .contains("history", JSON.stringify([{ type: "task", task_id: task.id }]))
+    .in("status", OPEN_REQ)
+    .limit(1);
+  const r = rows?.[0];
+  if (error || !r) return null;
+  const { data: work } = await db().from("task_files").select("*").eq("task_id", task.id).eq("role", "deliverable").eq("revision", task.revision).order("created_at");
+  const files = (work || []).filter((f) => f.storage_path).map((f) => ({ path: f.storage_path, name: f.name || "file", size: Number(f.size) || 0, type: "" }));
+  const links = (work || []).map((f) => (f.storage_path ? "" : f.url)).filter((u) => /^https?:\/\//i.test(u || "")).slice(0, 10);
+  const { data: notes } = await db().from("task_events").select("data").eq("task_id", task.id).eq("type", "note").eq("data->>revision", String(task.revision)).order("created_at", { ascending: false }).limit(1);
+  const now = new Date().toISOString();
+  const doer = task.assignee?.name?.split(" ")[0] || "the team";
+  const note = [`Made by ${doer}, approved by ${me.name.split(" ")[0]}.`, notes?.[0]?.data?.text].filter(Boolean).join("\n");
+  const event = { at: now, by: me.id, type: "delivered", task_id: task.id, files: files.slice(0, 20), links, note };
+  const { error: upErr } = await db().from("requirements").update({ status: "done", closed_at: now, updated_at: now, history: [...(r.history || []), event] }).eq("id", r.id);
+  if (upErr) return null;
+  const n = files.length + links.length;
+  const to = [r.from_id, ...forwardersOf(r)].filter((x) => x && x !== me.id);
+  if (to.length)
+    after(() => pushTo([...new Set(to)], { title: n ? `📦 ${me.name} sent you ${n} file${n > 1 ? "s" : ""}` : `✅ Done: ${r.title}`, body: String(r.title).slice(0, 140), url: `/requirements?open=${r.id}`, tag: `req-${r.id}` }));
+  return r.id;
+}

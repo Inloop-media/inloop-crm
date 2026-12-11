@@ -72,11 +72,14 @@ export async function getTask(me, id) {
   if (!t || !canSeeTask(me, t)) return null;
   const [flagged] = await withLeadFlags([t]);
   Object.assign(t, flagged);
-  const [{ data: files }, { data: events }] = await Promise.all([
-    db().from("task_files").select("*, uploader:members(name)").eq("task_id", id).order("created_at"),
+  // A shoot shows the reference files of the post it's for, so Production has the same brief
+  const fileTasks = t.for_task_id ? [id, t.for_task_id] : [id];
+  const [{ data: allFiles }, { data: events }] = await Promise.all([
+    db().from("task_files").select("*, uploader:members(name)").in("task_id", fileTasks).order("created_at"),
     db().from("task_events").select("id, task_id, type, data, created_at, actor_id, actor:members(name)").eq("task_id", id).order("created_at", { ascending: false }).limit(100),
   ]);
-  const paths = (files || []).filter((f) => f.storage_path).map((f) => f.storage_path);
+  const files = (allFiles || []).filter((f) => f.task_id === id || f.role === "reference").map((f) => (f.task_id === id ? f : { ...f, from_main: true }));
+  const paths = files.filter((f) => f.storage_path).map((f) => f.storage_path);
   let signed = {};
   if (paths.length) {
     const { data } = await db().storage.from("lead-docs").createSignedUrls(paths, 3600);
@@ -91,7 +94,7 @@ export async function getTask(me, id) {
     db().from("calendar_items").select("notes").eq("task_id", id).limit(1),
   ]);
   const notes = post?.[0]?.notes || "";
-  return { ...t, files: (files || []).map((f) => fileLinks(f, signed)), events: events || [], raws, forTask, folders: folders || [], notes: (t.brief || "").includes(notes) ? "" : notes, instructions: (events || []).filter((e) => e.type === "instruction" && e.data?.text).reverse() };
+  return { ...t, files: files.map((f) => fileLinks(f, signed)), events: events || [], raws, forTask, folders: folders || [], notes: (t.brief || "").includes(notes) ? "" : notes, instructions: (events || []).filter((e) => e.type === "instruction" && e.data?.text).reverse() };
 }
 
 /**
@@ -101,7 +104,7 @@ export async function getTask(me, id) {
 async function rawRequests(taskId) {
   const { data, error } = await db()
     .from("tasks")
-    .select("id, title, status, due_at, revision, brief, created_at, assignee:members!tasks_assignee_id_fkey(id, name)")
+    .select("id, title, status, due_at, revision, brief, feedback, created_at, assignee_id, assignee:members!tasks_assignee_id_fkey(id, name)")
     .eq("for_task_id", taskId)
     .order("created_at");
   if (error || !data?.length) return [];
@@ -111,12 +114,13 @@ async function rawRequests(taskId) {
     .in("task_id", data.map((r) => r.id))
     .eq("role", "deliverable")
     .order("created_at");
-  const { data: notes } = await db()
+  const { data: events } = await db()
     .from("task_events")
-    .select("id, task_id, data, created_at, actor:members(name)")
+    .select("id, task_id, type, data, created_at, actor_id, actor:members(name)")
     .in("task_id", data.map((r) => r.id))
-    .eq("type", "note")
+    .in("type", ["note", "ask", "ask_reply"])
     .order("created_at");
+  const notes = (events || []).filter((e) => e.type === "note");
   const paths = (files || []).filter((f) => f.storage_path).map((f) => f.storage_path);
   let signed = {};
   if (paths.length) {
@@ -126,8 +130,17 @@ async function rawRequests(taskId) {
   return data.map((r) => ({
     ...r,
     files: (files || []).filter((f) => f.task_id === r.id).map((f) => fileLinks(f, signed)),
-    notes: (notes || []).filter((n) => n.task_id === r.id && n.data?.text),
+    notes: notes.filter((n) => n.task_id === r.id && n.data?.text),
+    ask: lastAsk((events || []).filter((e) => e.task_id === r.id), r.assignee_id),
   }));
+}
+
+/** The latest "any update?" asked of Production on a shoot, with their reply if they've answered. */
+function lastAsk(events, to) {
+  const ask = [...events].reverse().find((e) => e.type === "ask" && e.data?.to === to);
+  if (!ask) return null;
+  const reply = events.find((e) => e.type === "ask_reply" && e.actor_id === to && e.created_at > ask.created_at);
+  return { by: ask.actor?.name || "", text: ask.data?.text || "", at: ask.created_at, reply: reply ? { text: reply.data?.text || "", at: reply.created_at } : null };
 }
 
 /** The task a shoot was asked for: its title and who is waiting on it. */

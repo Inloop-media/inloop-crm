@@ -312,8 +312,14 @@ export default function MasterCalendar({ month, brands, items }) {
                         return (
                           <li
                             key={i.id}
-                            className="rounded-lg bg-panel-2 px-2.5 py-2"
+                            className="relative rounded-lg bg-panel-2 px-2.5 py-2 transition hover:bg-panel-3"
                           >
+                            {/* Assigned: straight to its task; not yet: to the brand's calendar */}
+                            <Link
+                              href={i.task?.id ? `/tasks/${i.task.id}` : `/calendar?brand=${id}&month=${month}`}
+                              className="absolute inset-0 z-0 rounded-lg"
+                              aria-label={i.task?.id ? `Open the task: ${i.title}` : `Open ${name[id]}'s calendar`}
+                            />
                             <div
                               className={`text-[13px] leading-snug ${i.status === "posted" ? "text-muted line-through" : ""}`}
                             >
@@ -341,6 +347,11 @@ export default function MasterCalendar({ month, brands, items }) {
                               {i.task?.assignee && (
                                 <span>
                                   · {i.task.assignee.name.split(" ")[0]}
+                                </span>
+                              )}
+                              {i.task?.id && (
+                                <span className="ml-auto flex items-center gap-0.5 font-medium text-brand">
+                                  Open task <Icon name="arrow" size={10} />
                                 </span>
                               )}
                             </div>

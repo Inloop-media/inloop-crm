@@ -126,8 +126,11 @@ export async function postingKit(itemId) {
     });
   }
   // The work's Drive folders (not the raw footage) — the posting team opens the final files there
-  const { data: dirs } = work ? await db().from("task_folders").select("drive_id, path").eq("task_id", work.id).order("sort") : { data: [] };
-  const folders = (dirs || []).filter((d) => !/ raw$/i.test(d.path)).map((d) => ({ name: d.path.split(" / ").pop() || "Drive folder", href: `https://drive.google.com/drive/folders/${d.drive_id}` }));
+  const { data: dirs } = work ? await db().from("task_folders").select("drive_id, path, note").eq("task_id", work.id).order("sort") : { data: [] };
+  // After a revision only the newest "Revised" folder counts (it's listed first)
+  const folders = (dirs || [])
+    .filter((d) => !/ raw$/i.test(d.path) && !String(d.note || "").startsWith("Older revision"))
+    .map((d) => ({ name: /^Revised( \d+)?$/.test(d.path.split(" / ").pop()) ? `${d.path.split(" / ").pop()} — latest` : d.path.split(" / ").pop() || "Drive folder", href: `https://drive.google.com/drive/folders/${d.drive_id}` }));
   const [{ data: posting }, poster] = await Promise.all([
     db().from("tasks").select("id, status, assignee:members!tasks_assignee_id_fkey(id, name)").eq("post_item_id", item.id).limit(1),
     item.posted_by ? db().from("members").select("name").eq("id", item.posted_by).maybeSingle() : { data: null },

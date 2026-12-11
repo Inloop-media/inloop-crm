@@ -1,17 +1,114 @@
 "use client";
 // The list of requirements (click one to see its story and act on it) + the "New requirement" form.
 // The receiver can upload files / assets and submit: they go back to the person who asked.
+import Link from "next/link";
 import Linkify from "@/components/Linkify";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import TaskFilesField from "@/components/TaskFilesField";
 import { Avatar } from "@/components/ui";
-import { addRequirement, changeRequirement, requirementRefUploadUrl, requirementUploadUrl, seenRequirement } from "@/app/(crm)/requirements/actions";
+import { addRequirement, changeRequirement, makeRequirementTask, requirementRefUploadUrl, requirementUploadUrl, seenRequirement } from "@/app/(crm)/requirements/actions";
+import { TASK_KINDS } from "@/lib/constants";
 import { createClient } from "@/lib/supabase/browser";
 
 const MAX_FILE = 50 * 1024 * 1024;
 const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+const GIVE_KINDS = TASK_KINDS.filter((k) => !["shoot", "posting", "calendar"].includes(k.id));
+
+/**
+ * "Make it a task": the CBO / manager it was sent to gives it to someone in their team. What was asked and the
+ * documents go into the task; once they approve the finished work it comes back here to the person who asked.
+ */
+function MakeTask({ r, setup }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const internal = setup.brands.find((b) => /inloop/i.test(b.name));
+  const [f, setF] = useState({ brand_id: internal?.id || setup.brands[0]?.id || "", assignee_id: "", kind: "other", due_at: r.needed_by || "", brief: "" });
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+  const set = (k) => (e) => setF((v) => ({ ...v, [k]: e.target.value }));
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="group flex w-full items-center gap-3 rounded-2xl border border-dashed border-line-strong p-3 text-left transition hover:border-brand hover:bg-brand/[0.04]">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand/10 text-brand">
+          <Icon name="tasks" size={15} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-medium">Make it a task</span>
+          <span className="block text-[11.5px] text-muted">Give it to someone in your team — once you approve their work, it goes straight back to {first(r.from?.name) || "who asked"}</span>
+        </span>
+        <Icon name="plus" size={14} className="text-faint group-hover:text-brand" />
+      </button>
+    );
+  const submit = (e) => {
+    e.preventDefault();
+    setError("");
+    start(async () => {
+      const res = await makeRequirementTask(r.id, f).catch(() => ({ ok: false, error: "Couldn't make the task — check your internet and try again." }));
+      if (!res.ok) return setError(res.error);
+      setOpen(false);
+      router.refresh();
+    });
+  };
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3 rounded-2xl border border-line bg-panel-2/40 p-3.5">
+      <p className="text-[13px] font-semibold">Make it a task</p>
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
+          Who does it
+          <select className="field text-[13px] text-ink" value={f.assignee_id} onChange={set("assignee_id")} required>
+            <option value="">Pick someone…</option>
+            {setup.people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.open ? ` · ${p.open} open` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
+          Brand
+          <select className="field text-[13px] text-ink" value={f.brand_id} onChange={set("brand_id")} required>
+            {setup.brands.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
+          Type
+          <select className="field text-[13px] text-ink" value={f.kind} onChange={set("kind")}>
+            {GIVE_KINDS.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
+          Due
+          <input type="date" className="field text-[13px] text-ink" value={f.due_at} onChange={set("due_at")} />
+        </label>
+      </div>
+      <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
+        Anything to add for them (optional)
+        <textarea className="field min-h-[64px] text-[13px] font-normal text-ink" maxLength={4000} value={f.brief} onChange={set("brief")} placeholder="What was asked and the documents go along automatically" />
+      </label>
+      {error && <p className="text-[12px] text-rose-400">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={() => setOpen(false)} className="btn-ghost btn-sm">
+          Cancel
+        </button>
+        <button disabled={pending || !f.assignee_id || !f.brand_id} className="btn-primary btn-sm">
+          <Icon name="tasks" size={13} /> {pending ? "Giving…" : `Give to ${first(setup.people.find((p) => p.id === f.assignee_id)?.name) || "them"}`}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 /** Files (and links) sent back on a requirement, with open + download. */
 function Delivered({ files = [], links = [] }) {
@@ -273,7 +370,7 @@ export function NewRequirement({ recipients }) {
   );
 }
 
-function Detail({ r, meId, staff, admin, recipients, names }) {
+function Detail({ r, meId, staff, admin, recipients, names, taskSetup = null }) {
   const router = useRouter();
   const [note, setNote] = useState("");
   const [forward, setForward] = useState("");
@@ -312,6 +409,7 @@ function Detail({ r, meId, staff, admin, recipients, names }) {
     if (h.type === "delivered") return `${who} submitted ${what || "it"} — done`;
     if (h.type === "approved") return `${who} checked it — sent to ${r.from_id === meId ? "you" : first(names[r.from_id])} · done`;
     if (h.type === "sent_back") return `${who} sent it back to ${h.to === meId ? "you" : first(names[h.to])}`;
+    if (h.type === "task") return `${who} made it a task for ${h.to === meId ? "you" : first(names[h.to])} — it comes back here once approved`;
     return `${who} wrote`;
   };
   return (
@@ -344,6 +442,11 @@ function Detail({ r, meId, staff, admin, recipients, names }) {
               <span className="ml-2 text-[10.5px] text-faint">{dtFmt.format(new Date(h.at))}</span>
               {h.note && <span className="mt-0.5 block whitespace-pre-wrap rounded-lg bg-panel-2 px-2.5 py-1.5 text-[12.5px] text-ink/90">{h.note}</span>}
               {h.type === "delivered" && <Delivered files={h.files} links={h.links} />}
+              {h.type === "task" && h.task_id && r.from_id !== meId && (
+                <Link href={`/tasks/${h.task_id}`} className="ml-2 inline-flex items-center gap-1 text-[11.5px] font-medium text-brand hover:underline">
+                  Open task <Icon name="arrow" size={10} />
+                </Link>
+              )}
             </span>
           </li>
         ))}
@@ -364,6 +467,7 @@ function Detail({ r, meId, staff, admin, recipients, names }) {
       {checker && open && !toCheck && (
         <p className="text-[12px] text-muted">When you submit, it goes to {first(names[checker])} to check before it reaches {first(names[r.from_id])}.</p>
       )}
+      {taskSetup && open && !toCheck && (r.to_id === meId || admin) && !hist.some((h) => h.type === "task") && <MakeTask r={r} setup={taskSetup} />}
       {receiver && open && !toCheck && (
         <Submit
           r={r}
@@ -439,7 +543,7 @@ function Detail({ r, meId, staff, admin, recipients, names }) {
   );
 }
 
-export default function RequirementBoard({ items, meId, staff, admin = false, recipients, names, openId, box, show }) {
+export default function RequirementBoard({ items, meId, staff, admin = false, recipients, names, openId, box, show, taskSetup = null }) {
   const router = useRouter();
   const [open, setOpen] = useState(openId || null);
   const [read, setRead] = useState([]); // opened in this tab — their "new" dot goes straight away
@@ -504,7 +608,7 @@ export default function RequirementBoard({ items, meId, staff, admin = false, re
               <Pill status={r.status} />
               <Icon name="chevron" size={14} className={`shrink-0 text-faint transition ${isOpen ? "rotate-180" : ""}`} />
             </button>
-            {isOpen && <Detail r={r} meId={meId} staff={staff} admin={admin} recipients={recipients} names={names} />}
+            {isOpen && <Detail r={r} meId={meId} staff={staff} admin={admin} recipients={recipients} names={names} taskSetup={taskSetup} />}
           </li>
         );
       })}
