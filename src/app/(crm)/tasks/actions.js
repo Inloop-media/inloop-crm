@@ -7,7 +7,7 @@ import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { getBrand } from "@/lib/brands";
 import { pingLive } from "@/lib/live";
-import { canAssignTo, logTask, notifyTask, productionPeople, sharerIds, TASK_FIELDS, withLeadFlags } from "@/lib/tasks";
+import { canAssignTo, canEditFeedback, getTask, logTask, notifyTask, productionPeople, sharerIds, TASK_FIELDS, withLeadFlags } from "@/lib/tasks";
 import { MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, RAW_WHAT, TASK_KINDS, TASK_STATUSES, taskKindLabel } from "@/lib/constants";
 import { askTargets, asksOf } from "@/lib/updateAsks";
 import { canAskUpdate, canAssignTasks, canPostContent, canReviewTask, canSeeCalendar, isOpsHead } from "@/lib/permissions";
@@ -691,5 +691,22 @@ export async function unmarkPosted(itemId, reason = "") {
   }
   pingLive("calendar");
   revalidatePath("/calendar");
+  return { ok: true };
+}
+
+/** Edit the "What to change" note of a task that's been sent back (a wrong or incomplete revision note). */
+export async function editFeedback(id, text) {
+  const me = await requireMember();
+  const task = await getTask(me, id);
+  if (!task) return { ok: false, error: "Task not found." };
+  if (!canEditFeedback(me, task)) return { ok: false, error: "Only admin, the CBOs and whoever sent it back can edit this." };
+  const note = String(text || "").trim().slice(0, 8000);
+  if (!note) return { ok: false, error: "Write what to change." };
+  if (note === task.feedback) return { ok: true };
+  const { error } = await db().from("tasks").update({ feedback: note, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) return { ok: false, error: error.message };
+  await logTask(id, me.id, "feedback_edited", { from: task.feedback.slice(0, 2000), to: note.slice(0, 2000) });
+  if (task.assignee_id && task.assignee_id !== me.id) await notifyTask([task.assignee_id], task, "Changes updated", "The “What to change” note was edited — have a look.");
+  refresh(task);
   return { ok: true };
 }

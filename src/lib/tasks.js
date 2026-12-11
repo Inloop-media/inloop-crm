@@ -289,3 +289,13 @@ export async function reviewFiles(tasks) {
   }
   return out;
 }
+
+/** The event that wrote the task's current "What to change" note (the latest one carrying feedback). */
+export const feedbackEvent = (task) => (task.events || []).find((e) => e.data?.feedback && ["send_back", "client_changes", "reassign", "revision"].includes(e.type)) || null;
+
+/** Fix a wrongly sent revision note: admin, the CBOs, and whoever sent it. */
+export const canEditFeedback = (me, task) => {
+  if (!task?.feedback || !["revision", "assigned", "in_progress"].includes(task.status)) return false;
+  if (me.role === "admin" || me.opsHead || (me.groups || []).some((g) => g.kind === "execution")) return true;
+  return feedbackEvent(task)?.actor_id === me.id;
+};

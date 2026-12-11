@@ -8,6 +8,7 @@ import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
 import { HoldPanel, LeadReviewPanel, MainAction, ReviewPanel, TaskAdmin, TaskFiles } from "@/components/TaskForms";
 import DriveUploads from "@/components/DriveUploads";
+import FeedbackEdit from "@/components/FeedbackEdit";
 import PostKit from "@/components/PostKit";
 import { KIND_COLOR, OPEN_TASK, TASK_STATUSES, taskKindLabel } from "@/lib/constants";
 import { ago, fmtDateTime } from "@/lib/format";
@@ -30,6 +31,7 @@ export const EVENT = {
   resume: () => "picked it back up",
   reference: (d) => `added ${d.name}`,
   send_back: () => "sent it back for changes",
+  feedback_edited: () => "edited the “What to change” note",
   lead_ok: () => "checked it — sent to the manager",
   share_client: () => "shared it with the client",
   ready: () => "approved it — ready for the client",
@@ -200,7 +202,7 @@ function Card({ title, sub, children, className = "" }) {
  *   admin   can step in for anyone: the team lead's check, or the person doing it
  *   people  who it can be given to (for heads)
  */
-export default function TaskView({ task, head, mine, leadCheck = false, ask = { targets: [], list: [], mine: null }, admin = false, people = [] }) {
+export default function TaskView({ task, head, mine, leadCheck = false, ask = { targets: [], list: [], mine: null }, admin = false, people = [], editFeedback = false }) {
   // Files sent with the latest "send back" show with what to change; the rest are the brief's
   const backAt = task.events.find((e) => ["send_back", "client_changes", "reassign"].includes(e.type))?.created_at || "";
   const isFeedbackFile = (f) => f.role === "reference" && task.revision > 0 && f.revision === task.revision && backAt && Date.parse(f.created_at) >= Date.parse(backAt);
@@ -256,7 +258,7 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
               <p className="flex items-center gap-2 text-[14px] font-semibold text-rose-600 dark:text-rose-400">
                 <Icon name="refresh" size={15} /> What to change
               </p>
-              <p className="mt-2 whitespace-pre-wrap break-words text-[14.5px] leading-relaxed"><Linkify text={task.feedback} /></p>
+              <FeedbackEdit taskId={task.id} text={task.feedback} canEdit={editFeedback} />
               {feedbackFiles.length > 0 && (
                 <ul className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {feedbackFiles.map((f) => (
