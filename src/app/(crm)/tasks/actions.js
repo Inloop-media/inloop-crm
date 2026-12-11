@@ -295,6 +295,10 @@ export async function reviewTask(id, action, { feedback = "", assignee_id, due_a
   let changes;
   let notify = null;
   let alsoNotify = null;
+  // A revision can come with a new deadline (empty keeps the old one)
+  const revDue = due_at ? dueAt(due_at) : null;
+  if (revDue === undefined) return { ok: false, error: "The new deadline isn't valid." };
+  const newDue = () => (revDue ? { due_at: revDue, due_soon_notified_at: null, overdue_notified_at: null } : {});
   const clientRevision = () => ({
     status: "revision",
     revision: task.revision + 1,
@@ -307,7 +311,7 @@ export async function reviewTask(id, action, { feedback = "", assignee_id, due_a
     case "send_back":
       if (from !== "completed") return { ok: false, error: "Only completed work can be sent back." };
       if (!note) return { ok: false, error: "Tell them what to change." };
-      changes = { status: "revision", revision: task.revision + 1, feedback: note };
+      changes = { status: "revision", revision: task.revision + 1, feedback: note, ...newDue() };
       notify = { to: [task.assignee_id], title: "Revision needed", body: note.slice(0, 140) };
       break;
     case "ready":
@@ -336,7 +340,7 @@ export async function reviewTask(id, action, { feedback = "", assignee_id, due_a
       // The client wants changes: straight back to the designer / editor as a revision
       if (!["sent_to_client", "ready"].includes(from)) return { ok: false, error: "It isn't with the client." };
       if (!note) return { ok: false, error: "Write what the client wants changed." };
-      changes = clientRevision();
+      changes = { ...clientRevision(), ...newDue() };
       notify = { to: [task.assignee_id], title: "Client wants changes", body: note.slice(0, 140) };
       alsoNotify = { to: [task.assigned_by].filter((x) => x && x !== me.id && x !== task.assignee_id), title: "Client asked for changes", body: note.slice(0, 140) };
       break;
@@ -473,7 +477,7 @@ export async function setTaskStatus(id, status) {
  * The team lead's check (e.g. Ananya for the designers): approve → it goes to the manager's "To check";
  * send back → a revision with her feedback.
  */
-export async function leadReview(id, action, feedback = "") {
+export async function leadReview(id, action, feedback = "", due_at = "") {
   const me = await requireMember();
   const task = await loadTask(id);
   if (!task) return { ok: false, error: "Task not found." };
@@ -493,7 +497,12 @@ export async function leadReview(id, action, feedback = "") {
   } else if (action === "send_back") {
     const note = str(feedback, 4000);
     if (!note) return { ok: false, error: "Tell them what to change." };
-    const { error } = await db().from("tasks").update({ status: "revision", revision: task.revision + 1, feedback: note, lead_ok_at: null, lead_ok_by: null, updated_at: now, due_soon_notified_at: null, overdue_notified_at: null }).eq("id", id);
+    const due = due_at ? dueAt(due_at) : null;
+    if (due === undefined) return { ok: false, error: "The new deadline isn't valid." };
+    const { error } = await db()
+      .from("tasks")
+      .update({ status: "revision", revision: task.revision + 1, feedback: note, lead_ok_at: null, lead_ok_by: null, updated_at: now, due_soon_notified_at: null, overdue_notified_at: null, ...(due ? { due_at: due } : {}) })
+      .eq("id", id);
     if (error) return { ok: false, error: error.message };
     await logTask(id, me.id, "send_back", { feedback: note, revision: task.revision + 1 });
     await revisedFolder(task, task.revision + 1, me.id);
@@ -526,7 +535,7 @@ export async function askUpdate(id, toId, text) {
  * Production as the middle step: the designer / editor (or a manager) asks for a re-shoot from the main task.
  * The shoot goes back to Production as a revision with the note; a "Revised" Drive folder is made for it.
  */
-export async function askReshoot(shootId, text) {
+export async function askReshoot(shootId, text, due_at = "") {
   const me = await requireMember();
   const shoot = await loadTask(shootId);
   if (!shoot || shoot.kind !== "shoot" || !shoot.for_task_id) return { ok: false, error: "Shoot not found." };
@@ -535,11 +544,13 @@ export async function askReshoot(shootId, text) {
   if (!["completed", "ready", "sent_to_client", "client_rejected", "done"].includes(shoot.status)) return { ok: false, error: "They haven't uploaded yet — ask for an update instead." };
   const note = str(text, 4000);
   if (!note) return { ok: false, error: "Write what to change in the shoot." };
+  const due = due_at ? dueAt(due_at) : null;
+  if (due === undefined) return { ok: false, error: "The new deadline isn't valid." };
   const now = new Date().toISOString();
   const revision = shoot.revision + 1;
   const { error } = await db()
     .from("tasks")
-    .update({ status: "revision", revision, feedback: note, done_at: null, updated_at: now, due_soon_notified_at: null, overdue_notified_at: null })
+    .update({ status: "revision", revision, feedback: note, done_at: null, updated_at: now, due_soon_notified_at: null, overdue_notified_at: null, ...(due ? { due_at: due } : {}) })
     .eq("id", shoot.id)
     .eq("status", shoot.status);
   if (error) return { ok: false, error: error.message };

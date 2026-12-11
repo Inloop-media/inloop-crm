@@ -62,6 +62,40 @@ const toLocal = (iso) => {
   return d.toISOString().slice(0, 16);
 };
 
+const nowMs = () => Date.now();
+/** "2026-12-12T19:00" in India time, `days` from today. */
+const dayAt = (days, time = "19:00") => `${new Date(Date.now() + days * 864e5).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}T${time}`;
+const dueShow = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+/**
+ * The new deadline for a revision: Today / Tomorrow / In 2 days, or any date and time. Empty keeps the old one
+ * (shown, in red when it's already gone).
+ */
+export function RevisionDue({ value, onChange, current }) {
+  const quick = [
+    ["Today", dayAt(0)],
+    ["Tomorrow", dayAt(1)],
+    ["In 2 days", dayAt(2)],
+  ];
+  const past = current && new Date(current).getTime() < nowMs();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[12px] font-medium text-muted">New deadline for the revision</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {quick.map(([label, v]) => (
+          <button key={label} type="button" onClick={() => onChange(value === v ? "" : v)} className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${value === v ? "solid" : "bg-panel-2 text-muted hover:text-ink"}`}>
+            {label}
+          </button>
+        ))}
+        <input type="datetime-local" className="field w-auto py-1 text-[12.5px]" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Pick the new deadline" />
+      </div>
+      <span className={`text-[11.5px] ${!value && past ? "text-rose-500" : "text-faint"}`}>
+        {value ? `Due ${dueShow.format(new Date(`${value}:00+05:30`))}` : current ? `Not set — stays ${dueShow.format(new Date(current))}${past ? " (already passed)" : ""}` : "Not set — no deadline"}
+      </span>
+    </div>
+  );
+}
+
 /** High / Medium / Low — high-priority tasks show first on the employee's list. */
 export function PrioritySelect({ value, onChange, className = "field" }) {
   return (
@@ -479,6 +513,7 @@ const sendBack = (x, act) => async () => {
 export function LeadReviewPanel({ task }) {
   const { pending, error, run } = useRun();
   const [note, setNote] = useState("");
+  const [due, setDue] = useState("");
   const [back, setBack] = useState(false);
   const x = useFeedbackExtras(task.id);
   return (
@@ -491,8 +526,9 @@ export function LeadReviewPanel({ task }) {
         <>
           <textarea className="field resize-y" rows={3} autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should they change?" />
           {x.fields}
+          <RevisionDue value={due} onChange={setDue} current={task.due_at} />
           <button
-            onClick={() => run(sendBack(x, () => leadReview(task.id, "send_back", x.message(note))), () => (setNote(""), x.reset()))}
+            onClick={() => run(sendBack(x, () => leadReview(task.id, "send_back", x.message(note), due)), () => (setNote(""), setDue(""), x.reset()))}
             disabled={pending || (!note.trim() && !x.has)}
             className="btn-ghost justify-center"
           >
@@ -530,8 +566,9 @@ export function ReviewPanel({ task, people }) {
         </button>
         <textarea className="field resize-y" rows={3} placeholder="Or send it back — what should change?" value={note} onChange={(e) => setNote(e.target.value)} />
         {x.fields}
+        <RevisionDue value={due} onChange={setDue} current={task.due_at} />
         <button
-          onClick={() => run(sendBack(x, () => reviewTask(task.id, "send_back", { feedback: x.message(note) })), () => (setNote(""), x.reset()))}
+          onClick={() => run(sendBack(x, () => reviewTask(task.id, "send_back", { feedback: x.message(note), due_at: due })), () => (setNote(""), setDue(""), x.reset()))}
           disabled={pending || (!note.trim() && !x.has)}
           className="btn-ghost self-start"
         >
@@ -561,8 +598,9 @@ export function ReviewPanel({ task, people }) {
         </button>
         <textarea className="field resize-y" rows={3} placeholder="Client wants changes — what did they say?" value={note} onChange={(e) => setNote(e.target.value)} />
         {x.fields}
+        <RevisionDue value={due} onChange={setDue} current={task.due_at} />
         <button
-          onClick={() => run(sendBack(x, () => reviewTask(task.id, "client_changes", { feedback: x.message(note) })), () => (setNote(""), x.reset()))}
+          onClick={() => run(sendBack(x, () => reviewTask(task.id, "client_changes", { feedback: x.message(note), due_at: due })), () => (setNote(""), setDue(""), x.reset()))}
           disabled={pending || (!note.trim() && !x.has)}
           className="btn-ghost self-start"
         >
@@ -579,10 +617,8 @@ export function ReviewPanel({ task, people }) {
           <div className="text-xs font-medium text-ink/60">Client feedback</div>
           <p className="mt-1 whitespace-pre-wrap break-words text-sm"><Linkify text={task.feedback} /></p>
         </div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <PersonSelect people={people} value={assignee} onChange={setAssignee} kind={task.kind} />
-          <input className="field" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} title="New due date (optional)" />
-        </div>
+        <PersonSelect people={people} value={assignee} onChange={setAssignee} kind={task.kind} />
+        <RevisionDue value={due} onChange={setDue} current={task.due_at} />
         <textarea className="field resize-y" rows={2} placeholder="Add a note for them (optional — the client's feedback goes along)" value={note} onChange={(e) => setNote(e.target.value)} />
         {x.fields}
         <button

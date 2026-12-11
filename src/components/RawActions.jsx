@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { askReshoot, askUpdate } from "@/app/(crm)/tasks/actions";
+import { RevisionDue } from "@/components/TaskForms";
 
 const first = (n) => String(n || "").split(" ")[0];
 
@@ -12,6 +13,7 @@ export default function RawActions({ raw, ready }) {
   const router = useRouter();
   const [mode, setMode] = useState(""); // "" | "ask" | "reshoot"
   const [text, setText] = useState("");
+  const [due, setDue] = useState("");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   const who = first(raw.assignee?.name) || "Production";
@@ -20,10 +22,11 @@ export default function RawActions({ raw, ready }) {
     e.preventDefault();
     setError("");
     start(async () => {
-      const r = await (mode === "reshoot" ? askReshoot(raw.id, text) : askUpdate(raw.id, raw.assignee_id, text)).catch(() => ({ ok: false, error: "Couldn't send — check your internet and try again." }));
+      const r = await (mode === "reshoot" ? askReshoot(raw.id, text, due) : askUpdate(raw.id, raw.assignee_id, text)).catch(() => ({ ok: false, error: "Couldn't send — check your internet and try again." }));
       if (!r.ok) return setError(r.error);
       setMode("");
       setText("");
+      setDue("");
       router.refresh();
     });
   };
@@ -56,6 +59,7 @@ export default function RawActions({ raw, ready }) {
         onChange={(e) => setText(e.target.value)}
         placeholder={mode === "reshoot" ? "e.g. The product is out of focus in clips 2 and 3 — shoot them again in daylight" : "e.g. When will the footage be uploaded?"}
       />
+      {mode === "reshoot" && <RevisionDue value={due} onChange={setDue} current={raw.due_at} />}
       {error && <p className="text-[12px] text-rose-400">{error}</p>}
       <div className="flex gap-2">
         <button disabled={pending || text.trim().length < 3} className="btn-primary btn-sm">
