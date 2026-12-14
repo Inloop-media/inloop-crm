@@ -24,6 +24,8 @@ export default function TaskDesk({ me, sp = {}, base = "/tasks", all, active = [
   const f = filterTasks({ all, sp, me, active, lead, member });
   const href = (o) => filterHref(base, f, sp, keep, o);
   const { pick } = f;
+  // Admin, CBOs and managers start with only "To check" open. A search opens the working groups, so its matches show.
+  const startOpen = sp.show ? [sp.show] : member ? ["now", "next"] : head && !f.q ? ["check"] : ["check", "late", "todo", "progress", "revision"];
   const controls = (
     <>
       <FilterPills
@@ -109,7 +111,7 @@ export default function TaskDesk({ me, sp = {}, base = "/tasks", all, active = [
             {f.shown.length || !f.filtered ? (
               <TaskTable
                 groups={sp.show && f.lists.some((l) => l.key === sp.show) ? [pick] : f.lists}
-                open={sp.show ? [sp.show] : member ? ["now", "next"] : ["check", "late", "todo", "progress", "revision"]}
+                open={startOpen}
                 mine={member}
                 showBrand={!f.brand}
                 row={checkRow ? (t, key) => key === "check" && checkRow(t) : null}
