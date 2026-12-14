@@ -19,6 +19,8 @@ const nowMs = () => Date.now();
 export const GROUP_LOOK = {
   check: { color: "#8b5cf6", icon: "check" },
   late: { color: "#f43f5e", icon: "clock" },
+  todo: { color: "#60a5fa", icon: "tasks" },
+  revision: { color: "#f97316", icon: "refresh" },
   progress: { color: "#f59e0b", icon: "tasks" },
   lead: { color: "#0ea5e9", icon: "team" },
   ready: { color: "#10b981", icon: "arrow" },
@@ -83,11 +85,12 @@ export function TaskRow({ t, mine = false, action = null, showBrand = true }) {
   const c = KIND_COLOR[t.kind] || "#64748b";
   const d = due(t);
   const done = t.status === "done";
+  const late = !mine && OPEN_TASK.includes(t.status) && t.due_at && new Date(t.due_at).getTime() < nowMs();
   const fresh = t.status === "assigned" && t.created_at && dayKey(t.created_at) === dayKey(nowMs());
   const note = t.status === "revision" && t.feedback ? t.feedback : t.status === "on_hold" ? `On hold${t.hold_reason ? ` — ${t.hold_reason}` : ""}` : "";
   return (
     <li
-      className={`group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-t border-line px-4 py-2.5 transition first:border-t-0 hover:bg-panel-2/60 ${mine ? COLS_ME : COLS}`}
+      className={`group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-t border-line px-4 py-2.5 transition first:border-t-0 ${late ? "bg-rose-500/[0.05] shadow-[inset_3px_0_0_#f43f5e] hover:bg-rose-500/10" : "hover:bg-panel-2/60"} ${mine ? COLS_ME : COLS}`}
     >
       <Link href={`/tasks/${t.id}`} className="absolute inset-0 z-0" aria-label={t.title} />
       {/* Task */}
@@ -171,7 +174,7 @@ function Head({ mine }) {
 }
 
 /**
- * groups  [{ key, title, list, empty }]
+ * groups  [{ key, title, list, empty, late }] — late: how many of them are late (shown next to the title)
  * open    which groups start open (the rest fold shut)
  * row     (task, groupKey) => a custom row (e.g. the To check row with Approve / Send back)
  * action  (task) => the right-hand cell instead of the status (members: Start / Upload & submit)
@@ -199,6 +202,11 @@ export default function TaskTable({ groups, open = [], mine = false, row = null,
               >
                 {n}
               </span>
+              {g.late > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11.5px] font-semibold text-rose-600 dark:text-rose-400">
+                  <Icon name="clock" size={11} /> {g.late} late
+                </span>
+              )}
               {g.sub && <span className="ml-auto hidden truncate text-[12px] text-muted sm:block">{g.sub}</span>}
             </summary>
             {n === 0 ? (

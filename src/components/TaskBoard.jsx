@@ -44,6 +44,8 @@ function move(from, to) {
 
 const msDay = 86400000;
 const nowMs = () => Date.now();
+const isLate = (t) => Boolean(OPEN_TASK.includes(t.status) && t.due_at && new Date(t.due_at).getTime() < nowMs());
+const lateFirst = (a, b) => Number(isLate(b)) - Number(isLate(a)) || byPriority(a, b);
 function DueChip({ t }) {
   if (!t.due_at) return null;
   const ms = new Date(t.due_at).getTime() - nowMs();
@@ -101,7 +103,8 @@ export default function TaskBoard({ tasks: initial, showBrand = true }) {
       <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0">
         {COLS.map((c) => {
           // Work still with the team lead stays in "In progress" until they approve it
-          const list = tasks.filter((t) => (t.with_lead ? c.id === "doing" : c.statuses.includes(t.status))).sort(c.id === "done" ? () => 0 : byPriority);
+          const list = tasks.filter((t) => (t.with_lead ? c.id === "doing" : c.statuses.includes(t.status))).sort(c.id === "done" ? () => 0 : lateFirst);
+          const late = list.filter(isLate).length;
           const shown = c.id === "done" ? list.slice(0, 20) : list;
           const valid = drag && typeof move(tasks.find((x) => x.id === drag)?.status, c.id) !== "string";
           return (
@@ -120,6 +123,7 @@ export default function TaskBoard({ tasks: initial, showBrand = true }) {
                   <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: c.color, boxShadow: `0 0 0 3px color-mix(in srgb, ${c.color} 22%, transparent)` }} />
                   <span className="truncate text-[12.5px] font-medium">{c.label}</span>
                 </span>
+                {late > 0 && <span className="shrink-0 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">{late} late</span>}
                 <span className="ml-auto pr-1.5 text-[11px] font-semibold tabular-nums text-muted">{list.length}</span>
               </header>
               <div className="flex min-h-[120px] flex-col gap-2">

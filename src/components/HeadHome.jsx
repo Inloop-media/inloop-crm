@@ -133,7 +133,7 @@ export default function HeadHome({ tasks, brands = [], files = {}, boardHref = "
               label: "Due today",
               value: dueToday.length,
               tone: "amber",
-              href: "/tasks?show=progress",
+              href: "/tasks",
             },
           ]}
         />

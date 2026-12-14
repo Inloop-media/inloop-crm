@@ -109,7 +109,7 @@ export default function TaskDesk({ me, sp = {}, base = "/tasks", all, active = [
             {f.shown.length || !f.filtered ? (
               <TaskTable
                 groups={sp.show && f.lists.some((l) => l.key === sp.show) ? [pick] : f.lists}
-                open={sp.show ? [sp.show] : member ? ["now", "next"] : ["check", "late", "progress"]}
+                open={sp.show ? [sp.show] : member ? ["now", "next"] : ["check", "late", "todo", "progress", "revision"]}
                 mine={member}
                 showBrand={!f.brand}
                 row={checkRow ? (t, key) => key === "check" && checkRow(t) : null}

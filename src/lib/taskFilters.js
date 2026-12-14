@@ -69,10 +69,19 @@ export function filterTasks({ all, sp = {}, me, active = [], lead = false, membe
     { key: "hold", title: "On hold", list: shown.filter((t) => t.status === "on_hold"), optional: true },
     { key: "done", title: "Completed", list: shown.filter((t) => t.status === "done").sort((a, b) => (b.done_at || "").localeCompare(a.done_at || "")), empty: "Nothing approved yet." },
   ];
+  // Managers, CBOs and team leads: open work by the stage it's at, the late ones on top of their own stage
+  // (they're all together in "Late" too)
+  const stage = (key, title, status, empty, optional = false) => {
+    const here = shown.filter((t) => t.status === status);
+    const late = here.filter(isLate).sort(byPriority);
+    return { key, title, late: late.length, list: [...late, ...here.filter((t) => !isLate(t)).sort(byPriority)], empty, optional };
+  };
   const lists = (memberLists || [
     { key: "check", title: "To check", list: toCheck, empty: "Nothing waiting for your check." },
     { key: "late", title: "Late", list: shown.filter(isLate).sort(byPriority), empty: "Nothing late." },
-    { key: "progress", title: "In progress", list: shown.filter((t) => OPEN_TASK.includes(t.status) && !isLate(t)).sort(byPriority), empty: "Nothing in progress." },
+    stage("todo", "To do", "assigned", "Nothing waiting to be started."),
+    stage("progress", "In progress", "in_progress", "Nothing in progress."),
+    stage("revision", "Revision", "revision", "No revisions.", true),
     { key: "lead", title: lead ? "With manager" : "With team lead", list: withLead, empty: lead ? "Nothing waiting on the manager." : "Nothing with the team leads." },
     { key: "ready", title: "Ready for client", list: shown.filter((t) => t.status === "ready"), optional: true },
     { key: "hold", title: "On hold", list: shown.filter((t) => t.status === "on_hold"), optional: true },
