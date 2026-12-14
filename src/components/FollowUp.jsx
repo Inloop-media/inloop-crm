@@ -2,7 +2,6 @@
 // A follow-up reminder on a lead: pick when to call back (quick picks or a date and time) and a note.
 // At that time the lead's owner gets a phone notification.
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { setFollowUp } from "@/app/(crm)/actions";
 
@@ -25,7 +24,6 @@ const PICKS = [
 ];
 
 export default function FollowUp({ leadId, at, note }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState(!at);
   const [when, setWhen] = useState(toLocal(at) || inDays(3));
@@ -39,7 +37,6 @@ export default function FollowUp({ leadId, at, note }) {
       const res = await setFollowUp(leadId, value, msg);
       if (!res.ok) return setError(res.error);
       setEditing(!value);
-      router.refresh();
     });
 
   if (at && !editing)

@@ -3,7 +3,6 @@
 // The final files of the approved version (photos, video, carousel slides in order), the caption to copy,
 // where and when it goes out, and "Mark as posted" (with the post's link). Once posted it says who and when.
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Linkify from "@/components/Linkify";
 import Icon from "@/components/Icon";
 import { getPostingKit, markPosted, unmarkPosted } from "@/app/(crm)/tasks/actions";
@@ -56,7 +55,6 @@ function FileTile({ f, n }) {
 
 /** `itemId` — the calendar post. `compact` hides the header (the post panel already shows the title). */
 export default function PostKit({ itemId, compact = false, showNotes = true }) {
-  const router = useRouter();
   const [state, setState] = useState(null);
   const [error, setError] = useState("");
   const [link, setLink] = useState("");
@@ -89,7 +87,6 @@ export default function PostKit({ itemId, compact = false, showNotes = true }) {
       const r = await fn();
       if (!r.ok) return setError(r.error);
       await load();
-      router.refresh();
     });
   const downloadAll = async () => {
     for (const f of saved) {

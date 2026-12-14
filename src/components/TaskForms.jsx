@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useRef, useOptimistic, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
+import DoneNote from "@/components/DoneNote";
 import FileThumb from "@/components/FileThumb";
 import FileDrop from "@/components/FileDrop";
 import Linkify from "@/components/Linkify";
@@ -16,18 +17,20 @@ import { MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, TASK_KINDS, TASK_STATUSES 
 const KIND_GROUP = { head: "Managers / CBOs", design: "Designers", development: "Developers", video: "Video editors", production: "Production", performance: "Performance", social: "Social media", strategy: "Creative strategists", sales: "Sales", execution: "CBO" };
 const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
+/** said: shown at once in place of the buttons while it saves; if it fails, the buttons come back with the error. */
 function useRun() {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
-  const run = (fn, after) =>
+  const [said, setSaid] = useOptimistic("");
+  const run = (fn, after, now = "") =>
     start(async () => {
       setError("");
-      const res = await fn();
+      if (now) setSaid(now);
+      const res = await (now ? fn().catch(() => ({ ok: false, error: "Couldn't save — check your internet and try again." })) : fn());
       if (res && !res.ok) return setError(res.error || "Something went wrong.");
       after?.(res);
     });
-  return { pending, error, setError, run };
+  return { pending, error, setError, run, said };
 }
 
 /** Grouped people picker with each person's open-task count. */
@@ -196,12 +199,13 @@ export function StatusSelect({ task, canChange }) {
 
 /** The one big button for the person doing the task: start it, or submit it for review. */
 export function MainAction({ task, behalf = false }) {
-  const { pending, error, run } = useRun();
+  const { pending, error, run, said } = useRun();
   const s = task.status;
+  if (said) return <DoneNote big>{said}</DoneNote>;
   if (s === "assigned" || s === "revision")
     return (
       <div>
-        <button onClick={() => run(() => setTaskStatus(task.id, "in_progress"))} disabled={pending} className="btn-primary w-full justify-center py-3 text-[14px]">
+        <button onClick={() => run(() => setTaskStatus(task.id, "in_progress"), null, "In progress")} disabled={pending} className="btn-primary w-full justify-center py-3 text-[14px]">
           <Icon name="arrow" size={15} /> {pending ? "Starting…" : s === "revision" ? "Start fixing" : "Start working"}
         </button>
         <p className="mt-2 text-center text-[11.5px] text-muted">{behalf ? "Marks it in progress" : "Tell your manager you've begun"}</p>
@@ -211,7 +215,7 @@ export function MainAction({ task, behalf = false }) {
   if (s === "in_progress")
     return (
       <div>
-        <button onClick={() => run(() => setTaskStatus(task.id, "completed"))} disabled={pending} className="btn-primary w-full justify-center py-3 text-[14px]">
+        <button onClick={() => run(() => setTaskStatus(task.id, "completed"), null, "Submitted for review")} disabled={pending} className="btn-primary w-full justify-center py-3 text-[14px]">
           <Icon name="check" size={15} /> {pending ? "Submitting…" : "Submit for review"}
         </button>
         <p className="mt-2 text-center text-[11.5px] text-muted">Add your work first, then submit</p>
@@ -511,15 +515,16 @@ const sendBack = (x, act) => async () => {
 
 /** The team lead's check (Ananya): approve → the manager's "To check"; or send it back with what to change. */
 export function LeadReviewPanel({ task }) {
-  const { pending, error, run } = useRun();
+  const { pending, error, run, said } = useRun();
   const [note, setNote] = useState("");
   const [due, setDue] = useState("");
   const [back, setBack] = useState(false);
   const x = useFeedbackExtras(task.id);
+  if (said) return <DoneNote big>{said}</DoneNote>;
   return (
     <div className="flex flex-col gap-2.5">
       <p className="rounded-xl bg-amber-500/10 px-3 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">Your check first — once you approve, it goes to the manager.</p>
-      <button onClick={() => run(() => leadReview(task.id, "approve"))} disabled={pending} className="btn-primary justify-center">
+      <button onClick={() => run(() => leadReview(task.id, "approve"), null, "Approved — sent to the manager")} disabled={pending} className="btn-primary justify-center">
         <Icon name="check" size={14} /> Approve — send to manager
       </button>
       {back ? (
@@ -547,21 +552,22 @@ export function LeadReviewPanel({ task }) {
 
 /** Review / client / reassign controls for the execution head. */
 export function ReviewPanel({ task, people }) {
-  const { pending, error, run } = useRun();
+  const { pending, error, run, said } = useRun();
   const [note, setNote] = useState("");
   const [assignee, setAssignee] = useState(task.assignee_id || "");
   const [due, setDue] = useState("");
   const x = useFeedbackExtras(task.id);
   const s = task.status;
+  if (said) return <DoneNote big>{said}</DoneNote>;
 
   if (s === "completed")
     return (
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted">{task.assignee?.name || "They"} marked this completed. Check the files, then:</p>
-        <button onClick={() => run(() => reviewTask(task.id, "ready"))} disabled={pending} className="btn-primary justify-center">
+        <button onClick={() => run(() => reviewTask(task.id, "ready"), null, "Approved — ready for the client")} disabled={pending} className="btn-primary justify-center">
           <Icon name="check" size={14} /> Approve — ready for the client
         </button>
-        <button onClick={() => run(() => reviewTask(task.id, "approve"))} disabled={pending} className="btn-ghost justify-center">
+        <button onClick={() => run(() => reviewTask(task.id, "approve"), null, "Approved")} disabled={pending} className="btn-ghost justify-center">
           Approve (no client needed)
         </button>
         <textarea className="field resize-y" rows={3} placeholder="Or send it back — what should change?" value={note} onChange={(e) => setNote(e.target.value)} />
@@ -589,11 +595,11 @@ export function ReviewPanel({ task, people }) {
           <p className="rounded-xl bg-cyan-500/10 px-3 py-2.5 text-[13px] text-cyan-700 dark:text-cyan-300">Shared with the client. When they reply:</p>
         )}
         {s === "ready" && (
-          <button onClick={() => run(() => reviewTask(task.id, "share_client"))} disabled={pending} className="btn-primary justify-center">
+          <button onClick={() => run(() => reviewTask(task.id, "share_client"), null, "Shared with the client")} disabled={pending} className="btn-primary justify-center">
             <Icon name="arrow" size={14} /> Shared with client
           </button>
         )}
-        <button onClick={() => run(() => reviewTask(task.id, "client_ok"))} disabled={pending} className={`${s === "ready" ? "btn-ghost" : "btn-primary"} justify-center`}>
+        <button onClick={() => run(() => reviewTask(task.id, "client_ok"), null, "Client approved")} disabled={pending} className={`${s === "ready" ? "btn-ghost" : "btn-primary"} justify-center`}>
           <Icon name="check" size={14} /> Client approved
         </button>
         <textarea className="field resize-y" rows={3} placeholder="Client wants changes — what did they say?" value={note} onChange={(e) => setNote(e.target.value)} />

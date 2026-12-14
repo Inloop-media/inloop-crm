@@ -2,7 +2,6 @@
 // Asking for an update on a task (admin, CBOs) and answering it.
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import Linkify from "@/components/Linkify";
 import { askUpdate, replyUpdate } from "@/app/(crm)/tasks/actions";
@@ -18,7 +17,6 @@ function questions(status, late) {
 }
 
 function useSend() {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   const send = (fn, done) =>
@@ -27,7 +25,6 @@ function useSend() {
       const r = await fn().catch(() => ({ ok: false, error: "Couldn't send — check your internet and try again." }));
       if (!r.ok) return setError(r.error);
       done?.();
-      router.refresh();
     });
   return { pending, error, send };
 }

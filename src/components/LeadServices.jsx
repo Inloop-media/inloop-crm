@@ -1,14 +1,12 @@
 "use client";
 // The services on a lead's page: shown as chips; "Edit" opens the same chips as the New lead form.
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import ServiceChips from "@/components/ServiceChips";
 import { setLeadServices } from "@/app/(crm)/actions";
 import { splitServices } from "@/lib/constants";
 
 export default function LeadServices({ leadId, service = "", canEdit }) {
-  const router = useRouter();
   const [draft, setDraft] = useState(null); // null = reading
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
@@ -30,7 +28,6 @@ export default function LeadServices({ leadId, service = "", canEdit }) {
                 const r = await setLeadServices(leadId, splitServices(draft)).catch(() => ({ ok: false, error: "Couldn't save — try again." }));
                 if (!r.ok) return setError(r.error);
                 setDraft(null);
-                router.refresh();
               })
             }
           >

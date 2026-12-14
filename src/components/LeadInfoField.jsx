@@ -2,12 +2,10 @@
 // One box at the top of a lead (budget, location, phone, email, source): shows the value; admin and the
 // CBOs get "Edit", which swaps it for a field right there.
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { setLeadInfo } from "@/app/(crm)/actions";
 
 export default function LeadInfoField({ leadId, field, value = "", canEdit, options, children }) {
-  const router = useRouter();
   const [draft, setDraft] = useState(null); // null = reading
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
@@ -19,7 +17,6 @@ export default function LeadInfoField({ leadId, field, value = "", canEdit, opti
         const r = await setLeadInfo(leadId, field, draft).catch(() => ({ ok: false, error: "Couldn't save — try again." }));
         if (!r.ok) return setError(r.error);
         setDraft(null);
-        router.refresh();
       });
     const list = field === "source" ? options : null;
     return (

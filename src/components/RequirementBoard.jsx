@@ -3,7 +3,7 @@
 // The receiver can upload files / assets and submit: they go back to the person who asked.
 import Link from "next/link";
 import Linkify from "@/components/Linkify";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import TaskFilesField from "@/components/TaskFilesField";
@@ -22,7 +22,6 @@ const GIVE_KINDS = TASK_KINDS.filter((k) => !["shoot", "posting", "calendar"].in
  * documents go into the task; once they approve the finished work it comes back here to the person who asked.
  */
 function MakeTask({ r, setup }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const internal = setup.brands.find((b) => /inloop/i.test(b.name));
   const [f, setF] = useState({ brand_id: internal?.id || setup.brands[0]?.id || "", assignee_id: "", kind: "other", due_at: r.needed_by || "", brief: "" });
@@ -49,7 +48,6 @@ function MakeTask({ r, setup }) {
       const res = await makeRequirementTask(r.id, f).catch(() => ({ ok: false, error: "Couldn't make the task — check your internet and try again." }));
       if (!res.ok) return setError(res.error);
       setOpen(false);
-      router.refresh();
     });
   };
   return (
@@ -303,7 +301,6 @@ export function NewRequirement({ recipients }) {
                 setF((v) => ({ ...v, title: "", details: "", needed_by: "" }));
                 setError("");
                 router.push("/requirements?box=sent");
-                router.refresh();
               });
             }}
           >
@@ -370,8 +367,7 @@ export function NewRequirement({ recipients }) {
   );
 }
 
-function Detail({ r, meId, staff, admin, recipients, names, taskSetup = null }) {
-  const router = useRouter();
+function Detail({ r, meId, staff, admin, recipients, names, taskSetup = null, onStatus }) {
   const [note, setNote] = useState("");
   const [forward, setForward] = useState("");
   const [brief, setBrief] = useState(""); // their own brief when passing it on
@@ -390,13 +386,15 @@ function Detail({ r, meId, staff, admin, recipients, names, taskSetup = null }) 
   const toCheck = open && (r.to_id === meId || admin) && lastStep?.type === "delivered" && lastStep.review && lastStep.for === r.to_id ? lastStep : null;
   const act = (change) =>
     start(async () => {
-      const res = await changeRequirement(r.id, { ...change, ...(note.trim() ? { note } : {}) });
+      // Its new status shows at once (when someone checks it first, "done" isn't done yet)
+      const next = change.approve ? "done" : change.status === "done" && checker ? null : change.status;
+      if (next) onStatus({ id: r.id, status: next });
+      const res = await changeRequirement(r.id, { ...change, ...(note.trim() ? { note } : {}) }).catch(() => ({ ok: false, error: "Couldn't save — check your internet and try again." }));
       if (!res.ok) return setError(res.error);
       setNote("");
       setForward("");
       setBrief("");
       setError("");
-      router.refresh();
     });
   const passTo = recipients.filter((x) => x.id !== r.from_id && x.id !== r.to_id);
   const line = (h) => {
@@ -472,10 +470,7 @@ function Detail({ r, meId, staff, admin, recipients, names, taskSetup = null }) 
         <Submit
           r={r}
           note={note}
-          onDone={() => {
-            setNote("");
-            router.refresh();
-          }}
+          onDone={() => setNote("")}
         />
       )}
       <textarea className="field min-h-[56px] text-[13px]" placeholder={toCheck ? "Note — what to change if you send it back" : receiver ? "Add a note (optional) — e.g. ordered, arriving Friday" : "Add a note"} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -544,7 +539,7 @@ function Detail({ r, meId, staff, admin, recipients, names, taskSetup = null }) 
 }
 
 export default function RequirementBoard({ items, meId, staff, admin = false, recipients, names, openId, box, show, taskSetup = null }) {
-  const router = useRouter();
+  const [moved, setMoved] = useOptimistic({}, (m, x) => ({ ...m, [x.id]: x.status }));
   const [open, setOpen] = useState(openId || null);
   const [read, setRead] = useState([]); // opened in this tab — their "new" dot goes straight away
   // Opening one marks its replies read, so the sidebar number goes down
@@ -552,7 +547,7 @@ export default function RequirementBoard({ items, meId, staff, admin = false, re
     const r = items.find((x) => x.id === id);
     if (!r?.unread || read.includes(id)) return;
     setRead((x) => [...x, id]);
-    seenRequirement(id).then(() => router.refresh());
+    seenRequirement(id).catch(() => {});
   };
   const toggle = (id) => {
     setOpen(open === id ? null : id);
@@ -563,8 +558,8 @@ export default function RequirementBoard({ items, meId, staff, admin = false, re
   useEffect(() => {
     const id = fromLink.current;
     fromLink.current = null;
-    if (id && items.some((x) => x.id === id && x.unread)) seenRequirement(id).then(() => router.refresh());
-  }, [items, router]);
+    if (id && items.some((x) => x.id === id && x.unread)) seenRequirement(id).catch(() => {});
+  }, [items]);
   const order = { high: 0, medium: 1, low: 2 };
   const sorted = [...items].sort((a, b) => (show === "open" ? order[a.priority] - order[b.priority] : 0) || b.created_at.localeCompare(a.created_at));
   if (!sorted.length)
@@ -605,10 +600,10 @@ export default function RequirementBoard({ items, meId, staff, admin = false, re
                   <Icon name="paperclip" size={11} /> {r.history.find((h) => h.type === "created").files.length}
                 </span>
               )}
-              <Pill status={r.status} />
+              <Pill status={moved[r.id] || r.status} />
               <Icon name="chevron" size={14} className={`shrink-0 text-faint transition ${isOpen ? "rotate-180" : ""}`} />
             </button>
-            {isOpen && <Detail r={r} meId={meId} staff={staff} admin={admin} recipients={recipients} names={names} taskSetup={taskSetup} />}
+            {isOpen && <Detail r={r} meId={meId} staff={staff} admin={admin} recipients={recipients} names={names} taskSetup={taskSetup} onStatus={setMoved} />}
           </li>
         );
       })}

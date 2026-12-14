@@ -3,7 +3,6 @@
 // they show on the month grid so posts can be planned around them.
 import { useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { addBrandDate, deleteBrandDate } from "@/app/(crm)/calendar/actions";
 import { DATE_KINDS, dateKind } from "@/lib/brandDates";
@@ -12,7 +11,6 @@ const fmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", y
 const fmtYearly = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 export default function BrandDates({ brandId, brandName, dates = [], canEdit, defaultDate }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ date: defaultDate, title: "", kind: "festival", yearly: false, note: "" });
   const [pending, start] = useTransition();
@@ -64,7 +62,6 @@ export default function BrandDates({ brandId, brandName, dates = [], canEdit, de
                               start(async () => {
                                 const r = await deleteBrandDate(d.id);
                                 if (!r.ok) return setError(r.error);
-                                router.refresh();
                               })
                             }
                             className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:text-rose-400"
@@ -91,7 +88,6 @@ export default function BrandDates({ brandId, brandName, dates = [], canEdit, de
                       const r = await addBrandDate(brandId, f).catch(() => ({ ok: false, error: "Couldn't save — try again." }));
                       if (!r.ok) return setError(r.error);
                       setF((v) => ({ ...v, title: "", note: "" }));
-                      router.refresh();
                     });
                   }}
                 >

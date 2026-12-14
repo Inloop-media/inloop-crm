@@ -84,7 +84,6 @@ export default function RawRequest({ task, crew = [], mine = false }) {
       setFiles([]);
       setF(blank());
       setOpen(false);
-      router.refresh();
     });
   };
 

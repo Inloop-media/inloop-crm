@@ -4,7 +4,6 @@
 //   in review      → the reviewer (or an admin) presses "Approve" or "Ask for changes" (with a note)
 //   approved       → posts can be assigned as tasks
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { reviewCalendarMonth, sendCalendarForReview } from "@/app/(crm)/calendar/actions";
 
@@ -28,7 +27,6 @@ export function ReviewPill({ status }) {
 }
 
 export default function CalendarReview({ brandId, month, monthName, review, reviewers = [], meId, isAdmin, canEdit, count }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   const [who, setWho] = useState(review?.reviewer?.id || "");
@@ -42,7 +40,6 @@ export default function CalendarReview({ brandId, month, monthName, review, revi
       const r = await fn().catch(() => ({ ok: false, error: "Couldn't save — check your internet and try again." }));
       if (!r.ok) return setError(r.error);
       setNote(null);
-      router.refresh();
     });
 
   const line =

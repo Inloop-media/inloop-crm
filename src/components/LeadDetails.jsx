@@ -1,13 +1,11 @@
 "use client";
 // A lead's project details. The sales head and admin / ops can write or change them, any length.
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import Linkify from "@/components/Linkify";
 import { saveLeadDetails } from "@/app/(crm)/actions";
 
 export default function LeadDetails({ leadId, details = "", canEdit }) {
-  const router = useRouter();
   const [text, setText] = useState(null); // null = reading
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
@@ -25,7 +23,6 @@ export default function LeadDetails({ leadId, details = "", canEdit }) {
       const r = await saveLeadDetails(leadId, text).catch(() => ({ ok: false, error: "Couldn't save — check your internet and try again." }));
       if (!r.ok) return setError(r.error);
       setText(null);
-      router.refresh();
     });
   };
 

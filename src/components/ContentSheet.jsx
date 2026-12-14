@@ -60,8 +60,9 @@ export default function ContentSheet({ month, monthName, tab, tabKey, brands, fr
         start(async () => {
           const res = isFree ? await saveTabRows(tab.id, month, ops) : await saveCalendarSheet(month, ops);
           setError(res.error || "");
+          // Saved: the action already sent the new sheet back
           if (res.ok) setSavedAt(Date.now());
-          router.refresh();
+          else router.refresh();
           resolve(res);
         })
       ),

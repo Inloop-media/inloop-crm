@@ -46,7 +46,6 @@ export function itemState(i) {
 }
 
 function useRun() {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   const run = (fn, after) =>
@@ -55,7 +54,6 @@ function useRun() {
       const res = await fn();
       if (res && !res.ok) return setError(res.error || "Something went wrong.");
       after?.(res);
-      router.refresh();
     });
   return { pending, error, setError, run };
 }
@@ -531,7 +529,6 @@ function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete 
 
 /** Admin / creative strategists: delete every post of this brand in the month. */
 function ClearMonth({ brandId, month, monthName, count }) {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   return (
     <button
@@ -543,7 +540,6 @@ function ClearMonth({ brandId, month, monthName, count }) {
         const r = await clearCalendarMonth(brandId, month);
         setBusy(false);
         if (!r.ok) return alert(r.error);
-        router.refresh();
       }}
       className="btn-ghost btn-sm text-rose-400"
     >
@@ -577,7 +573,6 @@ function LockBar({ brandId, lock, canLock }) {
       const r = await setCalendarLock(brandId, locked);
       if (!r.ok) return setError(r.error);
       guardRef.current = !locked && canLock;
-      router.refresh();
       then?.();
     });
 
@@ -847,8 +842,8 @@ export default function ContentCalendar({
       if (!res.ok) {
         setError(res.error);
         setItems(initial);
+        router.refresh();
       }
-      router.refresh();
     });
   };
 

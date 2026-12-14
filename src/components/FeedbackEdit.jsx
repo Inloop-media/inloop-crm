@@ -1,13 +1,11 @@
 "use client";
 // "What to change" on a task: admin, the CBOs and whoever sent it back can fix the note (Edit → Save).
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import Linkify from "@/components/Linkify";
 import { editFeedback } from "@/app/(crm)/tasks/actions";
 
 export default function FeedbackEdit({ taskId, text, canEdit }) {
-  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(text);
   const [error, setError] = useState("");
@@ -19,7 +17,6 @@ export default function FeedbackEdit({ taskId, text, canEdit }) {
       const r = await editFeedback(taskId, value);
       if (!r.ok) return setError(r.error);
       setEditing(false);
-      router.refresh();
     });
 
   if (!editing)

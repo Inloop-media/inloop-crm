@@ -76,8 +76,8 @@ export default function TaskBoard({ tasks: initial, showBrand = true }) {
       if (!res.ok) {
         setError(res.error);
         setTasks(initial);
+        router.refresh();
       }
-      router.refresh();
     });
   };
 

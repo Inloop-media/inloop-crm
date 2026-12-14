@@ -1,23 +1,29 @@
 "use client";
 // Review a task right from the list: send it to the client, approve it, or send it back with a note.
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useOptimistic, useState, useTransition } from "react";
 import Icon from "@/components/Icon";
+import DoneNote from "@/components/DoneNote";
 import { reviewTask } from "@/app/(crm)/tasks/actions";
 
+// Shown as soon as it's tapped, while it saves (if it fails, the buttons and the note come back)
+const SAID = { share_client: "Sent to client", approve: "Approved", send_back: "Sent back", reassign: "Sent back to fix" };
+
 export default function ReviewButtons({ task }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
+  const [said, setSaid] = useOptimistic("");
   const [error, setError] = useState("");
   const [note, setNote] = useState(null); // null = closed
   const clientAsked = task.status === "client_rejected";
   const go = (action, feedback) =>
     start(async () => {
-      setError("");
-      const res = await reviewTask(task.id, action, { feedback });
+      setSaid(SAID[action]);
+      const res = await reviewTask(task.id, action, { feedback }).catch(() => ({ ok: false, error: "Couldn't save — check your internet and try again." }));
       if (!res.ok) return setError(res.error);
+      setError("");
       setNote(null);
     });
+
+  if (said) return <DoneNote>{said}</DoneNote>;
 
   if (note !== null)
     return (

@@ -2,7 +2,6 @@
 // On a task's "Raw from Production" card: ask Production for an update (it goes to them, not to the person
 // doing the task) or, once they've uploaded, ask for a re-shoot with what to change.
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { askReshoot, askUpdate } from "@/app/(crm)/tasks/actions";
 import { RevisionDue } from "@/components/TaskForms";
@@ -10,7 +9,6 @@ import { RevisionDue } from "@/components/TaskForms";
 const first = (n) => String(n || "").split(" ")[0];
 
 export default function RawActions({ raw, ready }) {
-  const router = useRouter();
   const [mode, setMode] = useState(""); // "" | "ask" | "reshoot"
   const [text, setText] = useState("");
   const [due, setDue] = useState("");
@@ -27,7 +25,6 @@ export default function RawActions({ raw, ready }) {
       setMode("");
       setText("");
       setDue("");
-      router.refresh();
     });
   };
 
