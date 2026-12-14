@@ -7,12 +7,12 @@ import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { getBrand } from "@/lib/brands";
 import { pingLive } from "@/lib/live";
-import { canAssignTo, canEditFeedback, getTask, logTask, notifyTask, productionPeople, sharerIds, TASK_FIELDS, withLeadFlags } from "@/lib/tasks";
+import { canAssignTo, canEditFeedback, getTask, logTask, notifyTask, productionPeople, sharerIds, taskAudience, TASK_FIELDS, withLeadFlags } from "@/lib/tasks";
 import { MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, RAW_WHAT, TASK_KINDS, TASK_STATUSES, taskKindLabel } from "@/lib/constants";
 import { askTargets, asksOf } from "@/lib/updateAsks";
 import { canAskUpdate, canAssignTasks, canPostContent, canReviewTask, canSeeCalendar, isOpsHead } from "@/lib/permissions";
 import { postingKit, queuePosting } from "@/lib/posting";
-import { closeRequirementFromTask } from "@/lib/requirements";
+import { closeRequirementFromTask, requirementAudience } from "@/lib/requirements";
 
 const str = (v, max = 4000) => String(v ?? "").trim().slice(0, max);
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
@@ -60,8 +60,9 @@ async function loadTask(id) {
   return data;
 }
 
-function refresh(task) {
-  pingLive("tasks");
+/** now: the task as it is after the change, when its person or status changed (both sides' screens reload). */
+function refresh(task, now = null) {
+  pingLive("tasks", () => taskAudience(task, now));
   revalidatePath("/tasks");
   revalidatePath(`/tasks/${task.id}`);
   revalidatePath(`/brands/${task.brand_id}`);
@@ -260,7 +261,7 @@ export async function updateTask(id, patch) {
     const due = changes.due_at ? ` — now due ${new Date(changes.due_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : "";
     if (what.length) after(() => notifyTask([task.assignee_id], after_, "✏️ Task updated", `${first} changed the ${what.join(", ").replace(/, ([^,]*)$/, " and $1")}${due}`));
   }
-  refresh(task);
+  refresh(task, after_);
   return { ok: true };
 }
 
@@ -400,7 +401,7 @@ export async function reviewTask(id, action, { feedback = "", assignee_id, due_a
     const req = await closeRequirementFromTask({ ...task, ...changes }, me).catch(() => null);
     if (req) {
       revalidatePath("/requirements");
-      pingLive("requirements");
+      pingLive("requirements", () => requirementAudience(req));
     }
   }
   // A content-calendar post approved for good goes to the Social Media team to post
@@ -408,7 +409,7 @@ export async function reviewTask(id, action, { feedback = "", assignee_id, due_a
     const posting = await queuePosting(task, me);
     if (posting) refresh(posting);
   }
-  refresh(task);
+  refresh(task, { ...task, ...changes });
   return { ok: true };
 }
 

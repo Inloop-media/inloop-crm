@@ -9,7 +9,7 @@ import { pushTo } from "@/lib/push";
 import { logTask } from "@/lib/tasks";
 import { canAssignTasks } from "@/lib/permissions";
 import { createTask } from "@/app/(crm)/tasks/actions";
-import { OPEN_REQ, createRequirement, markRequirementSeen, reqRefUploadUrl, reqUploadUrl, taskStep, updateRequirement } from "@/lib/requirements";
+import { OPEN_REQ, createRequirement, markRequirementSeen, reqRefUploadUrl, reqUploadUrl, requirementAudience, taskStep, updateRequirement } from "@/lib/requirements";
 
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
 
@@ -18,7 +18,7 @@ export async function addRequirement(input) {
   const r = await createRequirement(me, input || {});
   if (r.ok) {
     revalidatePath("/", "layout");
-    pingLive("requirements");
+    pingLive("requirements", () => requirementAudience(r.id));
   }
   return r;
 }
@@ -30,7 +30,7 @@ export async function changeRequirement(id, change) {
   const r = await updateRequirement(me, id, change || {});
   if (r.ok) {
     revalidatePath("/", "layout");
-    pingLive("requirements");
+    pingLive("requirements", () => requirementAudience(id));
   }
   return r;
 }
@@ -102,6 +102,6 @@ export async function makeRequirementTask(id, input = {}) {
   if (r.from_id !== me.id)
     after(() => pushTo([r.from_id], { title: `📋 ${me.name.split(" ")[0]} gave your requirement to ${doer?.name?.split(" ")[0] || "the team"}`, body: `${r.title} — you'll get it here once it's approved.`.slice(0, 140), url: `/requirements?open=${id}`, tag: `req-${id}` }));
   revalidatePath("/", "layout");
-  pingLive("requirements");
+  pingLive("requirements", () => requirementAudience(id));
   return { ok: true, taskId: made.id };
 }

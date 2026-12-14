@@ -320,6 +320,14 @@ export async function memberNames(ids) {
   return Object.fromEntries((data || []).map((m) => [m.id, m.name]));
 }
 
+/** Whose screens a change to a requirement matters to: who asked, who has it, and everyone it went through. */
+export async function requirementAudience(id) {
+  const { data: r } = await db().from("requirements").select("from_id, to_id, history").eq("id", id).maybeSingle();
+  if (!r) return null;
+  const to = [r.from_id, r.to_id, ...(r.history || []).flatMap((h) => [h.by, h.to, h.for])].filter(Boolean);
+  return { to: [...new Set(to)], ids: [] };
+}
+
 /** The step where the requirement was handed to someone as a task, or null. */
 export const taskStep = (r) => [...(r.history || [])].reverse().find((h) => h.type === "task") || null;
 

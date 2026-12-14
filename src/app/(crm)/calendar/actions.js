@@ -7,7 +7,7 @@ import { pingLive } from "@/lib/live";
 import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { getBrand } from "@/lib/brands";
-import { logTask, notifyTask, TASK_FIELDS } from "@/lib/tasks";
+import { logTask, notifyTask, taskAudience, TASK_FIELDS } from "@/lib/tasks";
 import { createTask } from "@/app/(crm)/tasks/actions";
 import { PLAN_KINDS, TASK_KINDS, platformValue } from "@/lib/constants";
 import { canDeleteCalendar, canEditCalendar, canLockCalendar, canSetPlan, canAssignTasks } from "@/lib/permissions";
@@ -297,7 +297,11 @@ async function syncLinked(me, before, now) {
     }
   }
   after(() => syncPosting(now, me, moved));
-  pingLive("tasks");
+  // The post's own task and its posting task, if it has them
+  pingLive("tasks", async () => {
+    const { data, error } = await db().from("tasks").select("id, assignee_id, assigned_by, for_task_id, status").or(`post_item_id.eq.${now.id}${now.task_id ? `,id.eq.${now.task_id}` : ""}`);
+    return error ? null : taskAudience(...data);
+  });
   revalidatePath("/tasks");
 }
 
@@ -525,7 +529,7 @@ export async function pickCalendar(brandId, assigneeId = "") {
     }
     await logTask(task.id, me.id, "created", { to: to.name });
     await notifyTask([to.id], task, "New task assigned");
-    pingLive("tasks");
+    pingLive("tasks", () => taskAudience(task));
     revalidatePath("/tasks");
   }
   revalidatePath("/");

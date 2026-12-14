@@ -6,7 +6,7 @@ import { pingLive } from "@/lib/live";
 import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { pushTo } from "@/lib/push";
-import { logTask } from "@/lib/tasks";
+import { logTask, taskAudience } from "@/lib/tasks";
 import { addEvents, listAssignees } from "@/lib/leads";
 import { strategyPeople } from "@/lib/calendarPick";
 import { isAdmin } from "@/lib/permissions";
@@ -48,7 +48,7 @@ export async function moveWork(kind, fromId, ids, toId) {
         await pushTo([to.id].filter((x) => x !== me.id), { title: `${many(moved, "task")} moved to you`, body: `From ${from.name} — ${first(me.name)} moved ${moved === 1 ? "it" : "them"}.`, url: "/tasks", tag: "cover" });
         await pushTo([from.id, ...givers], { title: `${many(moved, "task")} moved to ${first(to.name)}`, body: `${first(me.name)} moved ${moved === 1 ? "it" : "them"} from ${first(from.name)}.`, url: "/tasks", tag: "cover" });
       });
-    pingLive("tasks");
+    if (moved) pingLive("tasks", () => taskAudience(...data.map((t) => ({ ...t, assignee_id: to.id })), { assignee_id: from.id }));
   } else if (kind === "leads") {
     if (!(await listAssignees()).some((m) => m.id === to.id)) return { ok: false, error: "Leads can only go to active members of a sales group." };
     const { data, error } = await db().from("leads").update({ assigned_to: to.id, assigned_at: now, updated_at: now }).in("id", list).eq("assigned_to", from.id).select("id");

@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/browser";
 // Pages not listed reload on any change (safe default). Popups (announcements, celebrations) and chats
 // listen for their own pings and never reload the page.
 const PAGE_SCOPES = [
-  ["/tasks", ["tasks", "calendar"]],
+  ["/tasks", ["tasks"]],
   ["/updates", ["tasks"]],
   ["/briefs", ["tasks"]],
   ["/team", ["tasks", "groups"]],
@@ -35,7 +35,7 @@ const PAGE_SCOPES = [
   ["/amigo", []],
   ["/feedback", []],
 ];
-const HOME = ["tasks", "leads", "calendar", "requirements", "meetings"];
+const HOME = ["tasks", "leads", "requirements", "meetings"];
 const NEVER = ["announcements", "celebrations"]; // handled by their popups
 
 function shows(path, scope) {
@@ -44,6 +44,15 @@ function shows(path, scope) {
   if (path === "/") return HOME.includes(scope);
   const hit = PAGE_SCOPES.find(([p]) => path === p || path.startsWith(`${p}/`));
   return hit ? hit[1].includes(scope) : true;
+}
+
+/**
+ * Is this change about me? A ping can name the people it concerns (a task: who does it, who gave it, who checks
+ * it); everyone else's tab leaves it alone, unless that very task is open on it.
+ */
+function concerns(path, payload, meId) {
+  if (!Array.isArray(payload?.to) || !meId) return true;
+  return payload.to.includes(meId) || (payload.ids || []).some((id) => path.includes(id));
 }
 
 /** Other components (popups) hear the pings too, without opening a second connection. */
@@ -68,6 +77,7 @@ export default function LiveRefresh({ meId = "" }) {
     const reload = ({ payload } = {}) => {
       window.dispatchEvent(new CustomEvent("crm-live", { detail: payload || {} }));
       if (!shows(here.current, payload?.scope)) return; // this page doesn't show that kind of thing
+      if (!concerns(here.current, payload, meId)) return; // someone else's work
       if (document.hidden) {
         missed.current = true;
         return;

@@ -9,8 +9,13 @@ import { getCurrentMember } from "@/lib/auth";
 
 export const LIVE_CHANNEL = "crm-live";
 
-/** scope: "tasks" | "calendar" | "requirements" | "leads" | "meetings" | … — sent after the response. */
-export function pingLive(scope = "all") {
+/**
+ * scope: "tasks" | "calendar" | "requirements" | "leads" | "meetings" | … — sent after the response.
+ * who (optional): () => { to: [memberId], ids: [taskId] } — only these people's tabs reload, plus any tab that has
+ * one of `ids` open. Worked out after the response, so it never slows the action. Left out (or if it fails):
+ * every tab that shows this kind of thing reloads. `who` giving false: nobody's does.
+ */
+export function pingLive(scope = "all", who = null) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return;
@@ -18,12 +23,16 @@ export function pingLive(scope = "all") {
   const by = getCurrentMember()
     .then((m) => m?.id || null)
     .catch(() => null);
-  const send = async () =>
-    fetch(`${url}/realtime/v1/api/broadcast`, {
+  const send = async () => {
+    const only = who ? await Promise.resolve().then(who).catch(() => null) : null;
+    if (only === false) return; // it concerns nobody's screen
+    const target = only?.to?.length ? { to: only.to, ids: only.ids || [] } : {};
+    return fetch(`${url}/realtime/v1/api/broadcast`, {
       method: "POST",
       headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: [{ topic: LIVE_CHANNEL, event: "changed", payload: { scope, by: await by, at: Date.now() } }] }),
+      body: JSON.stringify({ messages: [{ topic: LIVE_CHANNEL, event: "changed", payload: { scope, by: await by, at: Date.now(), ...target } }] }),
     }).catch(() => {});
+  };
   try {
     after(send);
   } catch {

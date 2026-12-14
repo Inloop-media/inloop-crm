@@ -6,7 +6,7 @@ import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { getBrand } from "@/lib/brands";
 import { canAssignTasks } from "@/lib/permissions";
-import { logTask } from "@/lib/tasks";
+import { logTask, taskAudience } from "@/lib/tasks";
 import { pingLive } from "@/lib/live";
 import { brandFolders, driveConnection, ensurePath, fileInfo, setupBrand, shareWithLink, startUpload } from "@/lib/drive";
 
@@ -134,7 +134,7 @@ export async function finishDriveUpload(taskId, folderId, driveFileId) {
     const { error: e } = await db().from("task_files").insert(row);
     if (e) return fail(e);
     await logTask(task.id, me.id, "file", { name: row.name, revision: row.revision, folder: folder.path });
-    pingLive("tasks");
+    pingLive("tasks", () => taskAudience(task));
     revalidatePath(`/tasks/${task.id}`);
     return { ok: true };
   } catch (err) {

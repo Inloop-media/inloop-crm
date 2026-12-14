@@ -155,6 +155,30 @@ export async function sharerIds() {
   return [...new Set([...operationsHeadIds(groups), ...(admins || []).map((m) => m.id)])];
 }
 
+/**
+ * Whose screens a change to these tasks matters to: the person doing it, who gave it (or passed it on), their
+ * team leads and managers, and admin — plus the CBOs once it's ready for the client. For pingLive("tasks", …).
+ */
+export async function taskAudience(...tasks) {
+  const list = tasks.filter(Boolean);
+  if (!list.length) return false;
+  const [groups, { data: admins, error }, { data: passed }] = await Promise.all([
+    listGroups(),
+    db().from("members").select("id").eq("role", "admin").eq("active", true),
+    db().from("task_events").select("actor_id").in("task_id", list.map((t) => t.id).filter(Boolean)).eq("type", "edited").eq("data->>forwarded", "true"),
+  ]);
+  if (error || !groups.length) return null; // can't tell — everyone reloads, like before
+  const to = new Set([...(admins || []).map((m) => m.id), ...(passed || []).map((e) => e.actor_id).filter(Boolean)]);
+  const ids = new Set();
+  for (const t of list) {
+    for (const x of [t.id, t.for_task_id]) if (x) ids.add(x);
+    for (const x of [t.assignee_id, t.assigned_by]) if (x) to.add(x);
+    for (const g of groups) if ((g.members || []).some((m) => m.id === t.assignee_id)) [...teamLeadIdsOf(g), ...runnersOf(g)].forEach((x) => to.add(x));
+    if (["ready", "sent_to_client"].includes(t.status)) operationsHeadIds(groups).forEach((x) => to.add(x));
+  }
+  return { to: [...to], ids: [...ids] };
+}
+
 /** People in the Production group(s), team leads first — who raw photos / footage can be asked from. */
 export async function productionPeople() {
   const groups = (await listGroups()).filter((g) => g.kind === "production");
