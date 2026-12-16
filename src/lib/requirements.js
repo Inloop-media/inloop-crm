@@ -19,6 +19,9 @@ export const REQ_CATEGORIES = [
   { id: "software", label: "Software / tool" },
   { id: "access", label: "Access / login" },
   { id: "assets", label: "Assets / content" },
+  { id: "leads", label: "Leads / data" },
+  { id: "pitch", label: "Proposal / deck / case study" },
+  { id: "pricing", label: "Pricing / discount approval" },
   { id: "help", label: "Help / guidance" },
   { id: "other", label: "Other" },
 ];

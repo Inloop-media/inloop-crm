@@ -24,6 +24,8 @@ export const canSeeLeads = (me) => isStaff(me) || isSales(me) || isSalesHead(me)
 export const canAssign = (me) => isStaff(me) || isSalesHead(me);
 /** Leads are added by hand only by admin / ops and the sales head; executives share theirs in the group chat. */
 export const canCreateLead = (me) => isStaff(me) || isSalesHead(me);
+/** Bulk upload from a sheet: admin / ops, the sales head, and sales executives (theirs come to them). */
+export const canImportLeads = (me) => isStaff(me) || isSalesHead(me) || isSales(me);
 export const canManageTeam = (me) => isAdmin(me);
 /** Admin changes any group; a CBO changes the groups that come under them. */
 export const canEditGroup = (me, g) => isAdmin(me) || (isOpsHead(me) && !!g && g.owner_id === me.id);
@@ -101,5 +103,7 @@ export const canDeleteCalendar = (me) => isAdmin(me) || isStrategist(me) || canL
 export const canSetPlan = (me) => isAdmin(me);
 // Announcements to the whole team: admin and the CBOs
 export const canAnnounce = (me) => isAdmin(me) || isOpsHead(me);
+/** The daily work report: admin sees everyone, a CBO the teams that come under them. */
+export const canSeeReports = (me) => isAdmin(me) || isOpsHead(me);
 /** A private to-do list on the dashboard: admin and the CBOs. */
 export const canKeepNotes = (me) => isAdmin(me) || isOpsHead(me);

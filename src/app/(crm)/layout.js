@@ -34,6 +34,7 @@ import {
   canUseLeadBots,
   isMaker,
   isStrategist,
+  canSeeReports,
 } from "@/lib/permissions";
 import { ROLES } from "@/lib/constants";
 
@@ -121,6 +122,7 @@ export default async function CrmLayout({ children }) {
   const admin = [];
   if (feeds.length) admin.push({ href: "/updates", label: "Updates", icon: "slack", badge: feeds.reduce((n, g) => n + g.unread, 0) });
   if (me.role === "admin") admin.push({ href: "/cover", label: "Cover for someone", icon: "refresh" });
+  if (canSeeReports(me)) admin.push({ href: "/reports", label: "Daily report", icon: "chart" });
   if (canManageTeam(me)) admin.push({ href: "/team", label: "Team", icon: "team" });
   if (me.role === "admin") admin.push({ href: "/feedback", label: "Feedback", icon: "alert", badge: feedbackCount });
   // Heads see the groups they run, each with its own page
