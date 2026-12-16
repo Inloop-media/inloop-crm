@@ -1,12 +1,12 @@
-// The daily work report. At 8 PM IST (cron /api/cron/report) the day's report is built and saved in
-// `daily_reports` (migration 048); after that the day is locked and never rebuilt. Before 8 PM the page shows
-// the same report built live. Admin sees everyone; a CBO sees the people in the groups they run.
+// The daily work report. At midnight IST (cron /api/cron/report, just after 12 AM) the day that ended is built
+// and saved in `daily_reports` (migration 048) with everything up to 12 AM; after that the day is locked. Until then
+// the page shows the same report built live. (Days saved earlier at 8 PM are rebuilt once, at midnight.) Admin sees everyone; a CBO sees the people in the groups they run.
 import { db } from "@/lib/supabase/server";
 import { CLOSED_STATUSES, STATUS_NAMES } from "@/lib/constants";
 import { headIdsOf, isOperationsGroup, ownHeadIds, runnersOf, teamLeadIdsOf } from "@/lib/groups";
 
 const IST = 330 * 60 * 1000; // +05:30
-export const LOCK_HOUR = 20; // 8 PM IST
+export const LOCK_HOUR = 24; // the end of the day: 12 AM IST
 
 /** Today's date in India, as YYYY-MM-DD. */
 export const todayIST = (now = Date.now()) => new Date(now + IST).toISOString().slice(0, 10);
@@ -67,7 +67,7 @@ function describe(e, t, nameOf) {
   }
 }
 
-/** Build the report for one day (everyone), as it stands at `at` (default: now, or the day's 8 PM if that's earlier). */
+/** Build the report for one day (everyone), as it stands at `at` (default: now, or the day's end at 12 AM if that's earlier). */
 export async function buildReport(day, at = Math.min(Date.now(), lockTime(day))) {
   const from = new Date(dayStart(day)).toISOString();
   const to = new Date(at).toISOString();
@@ -251,24 +251,33 @@ function salesFor(id, { leads, events, meetings }, { from, to, at }) {
 /** Save the day's report once (later calls keep the first). Returns the saved report. */
 export async function lockReport(day) {
   const { data: have } = await db().from("daily_reports").select("data, locked_at").eq("day", day).maybeSingle();
-  if (have) return { ...have.data, locked: true, locked_at: have.locked_at };
+  // Saved after the day ended: final. Saved before (the old 8 PM lock): built again with the whole day.
+  if (have && Date.parse(have.locked_at) >= lockTime(day)) return { ...have.data, locked: true, locked_at: have.locked_at };
+  if (Date.now() < lockTime(day)) return { ...(await buildReport(day)), live: true };
+  if (have && Date.now() - lockTime(day) > 2 * 3600e3) return { ...have.data, locked: true, locked_at: have.locked_at };
   const report = await buildReport(day);
-  const { error } = await db().from("daily_reports").upsert({ day, data: report }, { onConflict: "day", ignoreDuplicates: true });
+  const locked_at = new Date().toISOString();
+  const { error } = await db().from("daily_reports").upsert({ day, data: report, locked_at }, { onConflict: "day" });
   if (error) throw new Error(error.message);
-  return { ...report, locked: true, locked_at: new Date().toISOString() };
+  return { ...report, locked: true, locked_at };
 }
 
 /**
- * The report for a day: the saved one if it's locked; today before 8 PM, built live. Past 8 PM with nothing
- * saved yet (the cron hasn't run), it's saved now. A past day with nothing saved → null.
+ * The report for a day: the saved one once the day has ended; today, built live till 12 AM. Just after midnight
+ * with nothing final saved yet (the cron hasn't run), it's saved now. An older day with nothing saved → its old
+ * 8 PM copy if there is one (saved before the switch to midnight), else null.
  */
 export async function getReport(day) {
   const saved = await db().from("daily_reports").select("data, locked_at").eq("day", day).maybeSingle();
   if (saved.error) return { missingTable: true, ...(await buildReport(day)), live: true };
-  if (saved.data) return { ...saved.data.data, locked: true, locked_at: saved.data.locked_at };
   const now = Date.now();
-  if (day === todayIST(now)) return now >= lockTime(day) ? lockReport(day) : { ...(await buildReport(day)), live: true };
-  return null;
+  const final = saved.data && Date.parse(saved.data.locked_at) >= lockTime(day);
+  if (final) return { ...saved.data.data, locked: true, locked_at: saved.data.locked_at };
+  if (now < lockTime(day)) return day === todayIST(now) ? { ...(await buildReport(day)), live: true } : null;
+  // The day just ended (the cron hasn't run yet): save it now. Only right after midnight — tasks are read as they
+  // are now, so a day rebuilt much later would show later work.
+  if (now - lockTime(day) < 2 * 3600e3) return lockReport(day);
+  return saved.data ? { ...saved.data.data, locked: true, locked_at: saved.data.locked_at } : null;
 }
 
 /** Only the people this viewer may see. */
@@ -279,7 +288,7 @@ export function forViewer(report, me) {
 }
 
 /**
- * Every saved day of a month (YYYY-MM), oldest first: [{ day, data }]. Days before 8 PM aren't saved yet.
+ * Every saved day of a month (YYYY-MM), oldest first: [{ day, data }]. Today isn't saved until 12 AM.
  * Sales people's past days that were never saved are rebuilt from lead history (marked rebuilt: true).
  */
 export async function getMonth(month) {

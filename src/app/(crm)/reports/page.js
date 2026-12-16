@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 // Daily work report. Left: everyone, by team. Right: one person at a time — a big scoreboard of their day,
 // one coloured bar of everything open, then what's late, what they did, what's waiting and what's next.
-// Sales people get a leads version. "Month" adds up every day saved at 8 PM.
+// Sales people get a leads version. "Month" adds up every day saved at 12 AM.
 
 /* ------------------------------ page ------------------------------ */
 
@@ -58,7 +58,7 @@ export default async function ReportsPage({ searchParams }) {
         <Top
           eyebrow="Monthly report"
           title={monthName(month)}
-          sub={`${plural(days.length - rebuilt, "day")} saved · each day is saved at 8 PM${rebuilt ? " · sales days before that are rebuilt from lead history" : ""}`}
+          sub={`${plural(days.length - rebuilt, "day")} saved · each day is saved at 12 AM${rebuilt ? " · sales days before that are rebuilt from lead history" : ""}`}
           right={
             <>
               {tabs}
@@ -77,7 +77,7 @@ export default async function ReportsPage({ searchParams }) {
         {!people.length ? (
           <div className="card p-10 text-center">
             <p className="text-[22px] font-light tracking-[-0.02em]">Nothing saved in {monthName(month)} yet.</p>
-            <p className="mt-2 text-sm text-muted">Each day is saved at 8 PM. The month fills in from there.</p>
+            <p className="mt-2 text-sm text-muted">Each day is saved at 12 AM. The month fills in from there.</p>
           </div>
         ) : (
           <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
@@ -135,7 +135,7 @@ export default async function ReportsPage({ searchParams }) {
           </>
         }
       />
-      {report?.missingTable && <p className="mb-4 rounded-2xl bg-amber-400/10 px-4 py-3 text-sm text-amber-400">Run migration 048 in Supabase so the 8 PM report can be saved. Until then this page is live only.</p>}
+      {report?.missingTable && <p className="mb-4 rounded-2xl bg-amber-400/10 px-4 py-3 text-sm text-amber-400">Run migration 048 in Supabase so the daily report can be saved. Until then this page is live only.</p>}
       {!report ? (
         <div className="card p-10 text-center">
           <p className="text-[22px] font-light tracking-[-0.02em]">No report for this day.</p>

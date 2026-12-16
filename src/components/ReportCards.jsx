@@ -455,7 +455,7 @@ export function MonthCard({ x, month, dayHref }) {
   const avgLate = n ? Math.round((x.t.late / n) * 10) / 10 : 0;
   const cols = x.sales
     ? [["assigned", "New leads", C.lead], ["worked", "Worked on", C.done], ["booked", "Meetings", C.manager], ["missed", "Missed follow-ups", C.late]]
-    : [["submitted", "Sent for review", C.done], ["approved", "Approved", C.done], ["late", "Late at 8 PM", C.late], ["on_hold", "On hold", C.hold], ["activity", "Updates", C.progress]];
+    : [["submitted", "Sent for review", C.done], ["approved", "Approved", C.done], ["late", "Late at day end", C.late], ["on_hold", "On hold", C.hold], ["activity", "Updates", C.progress]];
   const peak = Math.max(1, ...x.days.map((d) => (x.sales ? d.worked : d.submitted + d.activity)));
   return (
     <article className="card flex flex-col gap-7 p-6 md:p-8">
