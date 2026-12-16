@@ -58,6 +58,7 @@ export default function LeadEmail({ leadId, emails, connected, from, threads = [
             <Icon name="mail" size={13} /> Write an email
           </button>
           <span className="text-xs text-muted">Goes from {from}</span>
+          <ConnectGmail className="text-xs text-muted underline hover:text-ink">Reconnect Gmail</ConnectGmail>
           {msg?.done && <span className="text-xs text-emerald-500">✓ {msg.done}</span>}
         </div>
       ) : (
@@ -197,7 +198,18 @@ function Thread({ t, leadId, canReply }) {
       </button>
       {expanded && (
         <div className="flex flex-col gap-2 border-t border-line bg-panel-2/40 p-3">
-          {!t.messages && <p className="px-1 text-[11px] text-muted">Replies show once {t.ownerName.split(" ")[0] || "the sender"} connects Gmail again (with reading).</p>}
+          {!t.messages && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-[12px] text-muted">
+              {canReply ? (
+                <>
+                  <span className="flex-1">Connect your Gmail again to see the client&apos;s replies here and reply.</span>
+                  <ConnectGmail className="btn-primary btn-sm">Connect Gmail again</ConnectGmail>
+                </>
+              ) : (
+                <span>Replies show once {t.ownerName.split(" ")[0] || "the sender"} connects their Gmail again.</span>
+              )}
+            </div>
+          )}
           {list.map((m) => (
             <div key={m.id} className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm ${m.mine ? "self-end bg-brand/[0.08]" : "self-start border border-line bg-panel"}`}>
               <p className="mb-1 text-[11px] text-muted">
