@@ -2,6 +2,7 @@
 // `daily_reports` (migration 048); after that the day is locked and never rebuilt. Before 8 PM the page shows
 // the same report built live. Admin sees everyone; a CBO sees the people in the groups they run.
 import { db } from "@/lib/supabase/server";
+import { CLOSED_STATUSES, STATUS_NAMES } from "@/lib/constants";
 import { headIdsOf, isOperationsGroup, ownHeadIds, runnersOf, teamLeadIdsOf } from "@/lib/groups";
 
 const IST = 330 * 60 * 1000; // +05:30
@@ -77,11 +78,13 @@ export async function buildReport(day, at = Math.min(Date.now(), lockTime(day)))
     db().from("task_events").select("task_id, actor_id, type, data, created_at").gte("created_at", from).lte("created_at", to).limit(20000),
   ]);
   if (error) throw new Error(error.message);
+  const salesData = await loadSales(from, to);
 
   // Who's who: CBO, manager of a group, team lead, or a member — and the team they're listed under
   const nameOf = Object.fromEntries((people || []).map((p) => [p.id, p.name]));
   const gs = (groups || []).filter((g) => g.kind !== "other");
   const cbos = new Set(gs.filter(isOperationsGroup).flatMap(ownHeadIds));
+  const isSalesPerson = (id) => !cbos.has(id) && gs.some((g) => g.kind === "sales" && (g.group_members || []).some((m) => m.member_id === id));
   const roleOf = (id) => {
     if (cbos.has(id)) return { role: "CBO", team: "CBOs" };
     const heads = gs.filter((g) => !isOperationsGroup(g) && headIdsOf(g).includes(id));
@@ -147,6 +150,7 @@ export async function buildReport(day, at = Math.min(Date.now(), lockTime(day)))
         name: p.name,
         ...roleOf(p.id),
         checkers: checkersOf(p.id),
+        ...(isSalesPerson(p.id) ? { sales: salesFor(p.id, salesData, { from, to, at, nameOf }) } : {}),
         activity: did[p.id] || [],
         counts: Object.fromEntries(Object.entries(list).map(([k, v]) => [k, v.length])),
         tasks: Object.fromEntries(Object.entries(list).map(([k, v]) => [k, v.map(brief)])),
@@ -160,6 +164,90 @@ export async function buildReport(day, at = Math.min(Date.now(), lockTime(day)))
   return { day, at: to, people: rows, scope: Object.fromEntries(Object.entries(scope).map(([k, v]) => [k, [...v]])) };
 }
 
+/* ------------------------------ Sales ------------------------------ */
+// Sales people work on leads, not tasks: their card says how many leads came to them, which ones they worked
+// on (and what they did), the meetings they booked, follow-ups, and where their leads stand.
+
+const leadLabel = (l) => [l.brand || [l.first_name, l.last_name].filter(Boolean).join(" ") || "Lead", l.code].filter(Boolean).join(" · ");
+
+async function loadSales(from, to) {
+  const [{ data: leads }, { data: events }, { data: meetings }] = await Promise.all([
+    db().from("leads").select("id, code, brand, first_name, last_name, status, assigned_to, assigned_at, updated_at, follow_up_at, follow_up_note").not("assigned_to", "is", null).limit(20000),
+    db().from("lead_events").select("lead_id, actor_id, type, data, created_at").gte("created_at", from).lte("created_at", to).limit(20000),
+    db().from("meetings").select("id, lead_id, kind, starts_at, organizer_id, cancelled_at, created_at").or(`and(created_at.gte.${from},created_at.lte.${to}),and(starts_at.gte.${from},starts_at.lte.${to})`).limit(2000),
+  ]);
+  return { leads: leads || [], events: events || [], meetings: meetings || [] };
+}
+
+function leadAction(e) {
+  const d = e.data || {};
+  switch (e.type) {
+    case "status":
+      return `Moved from ${d.from || "?"} to ${d.to}`;
+    case "remarks":
+      return `Added remarks${d.text ? `: “${String(d.text).slice(0, 90)}”` : ""}`;
+    case "contact_added":
+      return "Added a contact";
+    case "details":
+    case "info":
+    case "needs":
+    case "services":
+      return "Updated the lead's details";
+    case "meeting":
+      return `Booked a ${d.kind === "proposal" ? "proposal" : "discovery"} meeting`;
+    case "meeting_cancelled":
+      return "Cancelled a meeting";
+    case "brief":
+      return "Wrote the brief";
+    case "created":
+      return String(d.source || "").startsWith("sheet") ? "Uploaded from a sheet" : "Added the lead";
+    default:
+      return "";
+  }
+}
+
+function salesFor(id, { leads, events, meetings }, { from, to, at }) {
+  const mine = leads.filter((l) => l.assigned_to === id);
+  const byId = new Map(leads.map((l) => [l.id, l]));
+  const inDay = (ts) => ts && ts >= from && ts <= to;
+  const open = mine.filter((l) => !CLOSED_STATUSES.includes(l.status));
+  const lite = (l) => ({ id: l.id, label: leadLabel(l), status: l.status });
+
+  // What they did, lead by lead (several updates on one lead are kept together)
+  const worked = new Map();
+  for (const e of [...events].filter((e) => e.actor_id === id).sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    const l = byId.get(e.lead_id);
+    const what = leadAction(e);
+    if (!l || !what || what === "Uploaded from a sheet") continue;
+    if (!worked.has(l.id)) worked.set(l.id, { ...lite(l), actions: [] });
+    worked.get(l.id).actions.push({ at: e.created_at, what });
+  }
+  const uploaded = events.filter((e) => e.actor_id === id && e.type === "created" && String(e.data?.source || "").startsWith("sheet")).length;
+  const booked = meetings.filter((m) => m.organizer_id === id && inDay(m.created_at) && !m.cancelled_at);
+  const happening = meetings.filter((m) => !m.cancelled_at && inDay(m.starts_at) && (m.organizer_id === id || mine.some((l) => l.id === m.lead_id)));
+  const meet = (m) => ({ id: m.id, lead_id: m.lead_id, label: byId.get(m.lead_id) ? leadLabel(byId.get(m.lead_id)) : "Lead", kind: m.kind, starts_at: m.starts_at });
+  const followDue = open.filter((l) => l.follow_up_at && inDay(l.follow_up_at));
+  const followMissed = open.filter((l) => l.follow_up_at && l.follow_up_at < from);
+  const quiet = open.filter((l) => Date.parse(l.updated_at || l.assigned_at || 0) < at - 3 * 864e5);
+  const stages = STATUS_NAMES.filter((s) => !CLOSED_STATUSES.includes(s)).map((s) => [s, open.filter((l) => l.status === s).length]).filter(([, n]) => n);
+
+  return {
+    assigned: mine.filter((l) => inDay(l.assigned_at)).map(lite),
+    worked: [...worked.values()],
+    moved: events.filter((e) => e.actor_id === id && e.type === "status").length,
+    uploaded,
+    booked: booked.map(meet),
+    happening: happening.map(meet),
+    follow_due: followDue.map((l) => ({ ...lite(l), at: l.follow_up_at, note: l.follow_up_note || "" })),
+    follow_missed: followMissed.map((l) => ({ ...lite(l), at: l.follow_up_at, note: l.follow_up_note || "" })),
+    quiet: quiet.map((l) => ({ ...lite(l), since: l.updated_at || l.assigned_at })),
+    untouched: open.filter((l) => l.status === "New Lead").length,
+    open: open.length,
+    stages,
+    won: events.filter((e) => e.actor_id === id && e.type === "status" && e.data?.to === "Won").length,
+  };
+}
+
 /** Save the day's report once (later calls keep the first). Returns the saved report. */
 export async function lockReport(day) {
   const { data: have } = await db().from("daily_reports").select("data, locked_at").eq("day", day).maybeSingle();
@@ -167,6 +255,7 @@ export async function lockReport(day) {
   const report = await buildReport(day);
   const { error } = await db().from("daily_reports").upsert({ day, data: report }, { onConflict: "day", ignoreDuplicates: true });
   if (error) throw new Error(error.message);
+  const salesData = await loadSales(from, to);
   return { ...report, locked: true, locked_at: new Date().toISOString() };
 }
 
@@ -188,4 +277,13 @@ export function forViewer(report, me) {
   if (!report || me.role === "admin") return report;
   const allowed = new Set(report.scope?.[me.id] || [me.id]);
   return { ...report, people: report.people.filter((p) => allowed.has(p.id)) };
+}
+
+/** Every saved day of a month (YYYY-MM), oldest first: [{ day, data }]. Days before 8 PM aren't saved yet. */
+export async function getMonth(month) {
+  const from = `${month}-01`;
+  const next = new Date(Date.parse(`${from}T00:00:00Z`) + 32 * 864e5).toISOString().slice(0, 7);
+  const { data, error } = await db().from("daily_reports").select("day, data").gte("day", from).lt("day", `${next}-01`).order("day");
+  if (error) return { missingTable: true, days: [] };
+  return { days: data || [] };
 }
