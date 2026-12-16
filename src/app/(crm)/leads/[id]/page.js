@@ -19,6 +19,7 @@ import LeadServices from "@/components/LeadServices";
 import LeadInfoField from "@/components/LeadInfoField";
 import { LEAD_SOURCES } from "@/lib/leadShare";
 import { requireMember } from "@/lib/auth";
+import LeadEmail from "@/components/LeadEmail";
 import { getLead, listAssignees, listGuests, listMembers, openLeadCounts } from "@/lib/leads";
 import {
   canSeeAllLeads,
@@ -140,7 +141,7 @@ export default async function LeadPage({ params }) {
           <div className="flex w-full gap-2 sm:w-auto">
             {phone && <QuickAction href={`tel:${phone}`} icon="phone" label="Call" primary />}
             {phone && <QuickAction href={`https://wa.me/${whatsapp}`} icon="chat" label="WhatsApp" external />}
-            {lead.email && <QuickAction href={`mailto:${lead.email}`} icon="mail" label="Email" />}
+            {lead.email && <QuickAction href="#email" icon="mail" label="Email" />}
           </div>
         </div>
 
@@ -260,6 +261,17 @@ export default async function LeadPage({ params }) {
 
           <Section title="Notes">
             <Notes lead={lead} />
+          </Section>
+
+          <Section id="email" title="Email" sub="Sent from your own Gmail — replies come to your inbox">
+            <LeadEmail
+              leadId={lead.id}
+              emails={clientEmails}
+              connected={Boolean(me.gmail_connected_at)}
+              from={me.gmail_address || me.email}
+              firstName={lead.first_name || ""}
+              sent={lead.events.filter((e) => e.type === "email_sent")}
+            />
           </Section>
 
           <Section title="Meetings" sub="Google Meet calls with the client">

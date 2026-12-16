@@ -81,6 +81,13 @@ export const describe = (e) => {
       return <>MOU v{e.data?.version || 1} sent to the client</>;
     case "onboarded":
       return <span className="text-emerald-400">MOU signed — {e.data?.brand} is onboarded</span>;
+    case "email_sent":
+      return (
+        <>
+          Emailed {(e.data?.to || []).join(", ")}: <span className="text-ink">{e.data?.subject}</span>
+          {e.data?.files?.length ? <span className="text-muted"> · 📎 {e.data.files.length}</span> : null}
+        </>
+      );
     case "contact_added":
       return (
         <>

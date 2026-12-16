@@ -26,6 +26,11 @@ export async function GET(request) {
       .from("members")
       .update({ google_refresh_token: refreshToken, calendar_connected_at: new Date().toISOString() })
       .eq("id", member.id);
+    // "Connect Gmail" also gave permission to send mail: remember which address mails go out from
+    const token = data.session?.provider_token;
+    const info = token ? await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : {}), () => ({})) : {};
+    if (String(info.scope || "").includes("gmail.send"))
+      await db().from("members").update({ gmail_connected_at: new Date().toISOString(), gmail_address: data.user.email }).eq("id", member.id);
   }
 
   // Set by the Connect Calendar button so people land back where they were (local paths only)

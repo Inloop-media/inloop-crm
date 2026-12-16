@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/supabase/server";
 
 export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 
 export const isCalendarConfigured = () => Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 
@@ -13,7 +14,7 @@ export class CalendarError extends Error {
 }
 
 /** Fresh access token for a member from their saved refresh token. */
-async function accessToken(memberId) {
+export async function accessToken(memberId) {
   if (!isCalendarConfigured()) throw new CalendarError("Google Calendar isn't set up yet — add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (see SETUP.md).");
   const { data: m } = await db().from("members").select("google_refresh_token").eq("id", memberId).maybeSingle();
   if (!m?.google_refresh_token) throw new CalendarError("Connect your Google Calendar first.", { reconnect: true });
@@ -34,6 +35,7 @@ async function accessToken(memberId) {
     if (data.error === "invalid_grant") {
       // Access was revoked or expired — forget it so the member is asked to reconnect
       await db().from("members").update({ google_refresh_token: null, calendar_connected_at: null }).eq("id", memberId);
+      await db().from("members").update({ gmail_connected_at: null }).eq("id", memberId).then(() => null, () => null);
       throw new CalendarError("Your Google Calendar connection expired. Connect it again.", { reconnect: true });
     }
     throw new CalendarError(`Google sign-in failed (${data.error || res.status}).`);

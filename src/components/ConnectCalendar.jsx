@@ -17,7 +17,7 @@ export default function ConnectCalendar({ className = "btn-primary", children = 
       options: {
         redirectTo: `${window.location.origin}/auth/callback`,
         scopes: SCOPE,
-        queryParams: { access_type: "offline", prompt: "consent" },
+        queryParams: { access_type: "offline", prompt: "consent", include_granted_scopes: "true" },
       },
     });
     if (error) setBusy(false);

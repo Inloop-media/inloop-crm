@@ -7,6 +7,7 @@ import { operationsHeadIds, runsGroup, teamLeadIdsOf } from "@/lib/groups";
 
 // Everything except the Google refresh token, which never leaves the server helpers in lib/google.js
 export const MEMBER_FIELDS = "id, email, name, role, active, created_at, calendar_connected_at";
+const GMAIL_FIELDS = `${MEMBER_FIELDS}, gmail_connected_at, gmail_address`;
 const BASE_MEMBER_FIELDS = "id, email, name, role, active, created_at";
 
 const adminEmails = () =>
@@ -22,7 +23,9 @@ const adminEmails = () =>
 export async function memberForEmail(email, fullName) {
   const e = String(email || "").trim().toLowerCase();
   if (!e) return null;
-  let { data: found, error } = await db().from("members").select(MEMBER_FIELDS).eq("email", e).maybeSingle();
+  let { data: found, error } = await db().from("members").select(GMAIL_FIELDS).eq("email", e).maybeSingle();
+  // Before migration 050 (Gmail): without the Gmail fields
+  if (error && /gmail_/.test(error.message)) ({ data: found, error } = await db().from("members").select(MEMBER_FIELDS).eq("email", e).maybeSingle());
   if (error && /calendar_connected_at/.test(error.message)) {
     // supabase/migrations/002_meetings.sql hasn't been run yet — still let people sign in
     ({ data: found, error } = await db().from("members").select(BASE_MEMBER_FIELDS).eq("email", e).maybeSingle());
