@@ -7,6 +7,7 @@ import { fileLinks } from "@/lib/fileLinks";
 import { getTheme } from "@/lib/theme";
 import { upcomingItems } from "@/lib/calendar";
 import { CLIENT_PORTAL_REVIEW } from "@/lib/constants";
+import { mediaLinks } from "@/lib/media";
 
 export const metadata = { title: "Your dashboard" };
 
@@ -29,8 +30,7 @@ async function clientWork(brandId) {
   const paths = files.filter((f) => f.storage_path).map((f) => f.storage_path);
   let signed = {};
   if (paths.length) {
-    const { data } = await db().storage.from("lead-docs").createSignedUrls(paths, 3600);
-    signed = Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    signed = mediaLinks(paths);
   }
   const withFiles = (t) => ({
     ...t,

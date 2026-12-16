@@ -1,7 +1,7 @@
 import "server-only";
 // Cover: everything waiting on a person, so the admin can keep it moving when they're on leave or have left.
 import { db } from "@/lib/supabase/server";
-import { TASK_FIELDS, withLeadFlags } from "@/lib/tasks";
+import { selectTasks, withLeadFlags } from "@/lib/tasks";
 import { checkPending } from "@/lib/requirements";
 import { CLOSED_STATUSES, OPEN_TASK } from "@/lib/constants";
 import { fullName } from "@/lib/format";
@@ -31,7 +31,7 @@ export async function coverPeople() {
   const [members, taskRows, reqs, leads, briefs] = (
     await Promise.all([
       db().from("members").select("id, name, active, role"),
-      db().from("tasks").select(TASK_FIELDS).in("status", [...MOVABLE_TASK, "completed", "client_rejected"]).order("due_at", { ascending: true, nullsFirst: false }).limit(2000),
+      selectTasks((fields) => db().from("tasks").select(fields).in("status", [...MOVABLE_TASK, "completed", "client_rejected"]).order("due_at", { ascending: true, nullsFirst: false }).limit(2000)),
       db().from("requirements").select("*, from:members!requirements_from_id_fkey(id, name)").in("status", ["open", "in_progress"]).order("created_at").limit(500),
       db().from("leads").select("id, code, brand, first_name, last_name, status, assigned_to, created_at").not("assigned_to", "is", null).order("created_at", { ascending: false }).limit(1000),
       db().from("proposals").select("lead_id, stage, strategist_id, lead:leads(id, code, brand, first_name, last_name)").in("stage", MOVABLE_BRIEF).not("strategist_id", "is", null).limit(500),

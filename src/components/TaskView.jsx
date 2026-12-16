@@ -6,7 +6,7 @@ import FileThumb from "@/components/FileThumb";
 import Linkify from "@/components/Linkify";
 import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
-import { HoldPanel, LeadReviewPanel, MainAction, ReviewPanel, TaskAdmin, TaskFiles } from "@/components/TaskForms";
+import { HoldPanel, LeadReviewPanel, MainAction, ReopenPanel, ReviewPanel, TaskAdmin, TaskFiles } from "@/components/TaskForms";
 import DriveUploads from "@/components/DriveUploads";
 import FeedbackEdit from "@/components/FeedbackEdit";
 import PostKit from "@/components/PostKit";
@@ -33,6 +33,7 @@ export const EVENT = {
   resume: () => "picked it back up",
   reference: (d) => `added ${d.name}`,
   send_back: () => "sent it back for changes",
+  reopened: () => "reopened it (it was approved)",
   feedback_edited: () => "edited the “What to change” note",
   lead_ok: () => "checked it — sent to the manager",
   share_client: () => "shared it with the client",
@@ -233,7 +234,7 @@ function Card({ title, sub, children, className = "" }) {
  *   admin   can step in for anyone: the team lead's check, or the person doing it
  *   people  who it can be given to (for heads)
  */
-export default function TaskView({ task, head, mine, leadCheck = false, ask = { targets: [], list: [], mine: null }, admin = false, people = [], editFeedback = false, crew = [] }) {
+export default function TaskView({ task, head, mine, leadCheck = false, ask = { targets: [], list: [], mine: null }, admin = false, people = [], editFeedback = false, crew = [], canReopen = false, campaigns = [] }) {
   // Files sent with the latest "send back" show with what to change; the rest are the brief's
   const backAt = task.events.find((e) => ["send_back", "client_changes", "reassign"].includes(e.type))?.created_at || "";
   const isFeedbackFile = (f) => f.role === "reference" && task.revision > 0 && f.revision === task.revision && backAt && Date.parse(f.created_at) >= Date.parse(backAt);
@@ -435,6 +436,7 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
               {head && !admin && !mine && !leadCheck && task.with_lead && <p className="rounded-xl bg-panel-2 px-3 py-2.5 text-center text-[12.5px] text-muted">With the team lead for a check first — it comes to your To check once they approve.</p>}
               {head && !mine && !leadCheck && (admin || !task.with_lead) && task.status !== "on_hold" && <ReviewPanel task={task} people={people} />}
               {head && mine && ["completed", "ready", "client_rejected", "sent_to_client"].includes(task.status) && <ReviewPanel task={task} people={people} />}
+              {canReopen && task.status === "done" && <ReopenPanel task={task} />}
               {mine && waitingRaw.length > 0 && (
                 <p className="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">
                   <Icon name="clock" size={14} className="mt-0.5 shrink-0" />
@@ -500,6 +502,13 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
                 <span className="truncate">{task.brand?.name}</span>
               )}
             </Prop>
+            {task.campaign_id && campaigns.some((c) => c.id === task.campaign_id) && (
+              <Prop label="Campaign">
+                <a href={`/tasks?brand=${task.brand_id}&campaign=${task.campaign_id}`} className="hover:underline">
+                  {campaigns.find((c) => c.id === task.campaign_id).name}
+                </a>
+              </Prop>
+            )}
             <Prop label="Type">{taskKindLabel(task.kind)}</Prop>
             {task.assigner && (
               <Prop label="Given by">
@@ -515,7 +524,7 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
                 <Icon name="chevron" size={14} className="text-muted transition group-open:rotate-180" />
               </summary>
               <div className="mt-4">
-                <TaskAdmin task={task} people={people} />
+                <TaskAdmin task={task} people={people} campaigns={campaigns} />
               </div>
             </details>
           )}

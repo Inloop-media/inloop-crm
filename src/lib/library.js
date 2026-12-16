@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/supabase/server";
 import { headsTeam, isExecHead } from "@/lib/permissions";
+import { mediaLinks } from "@/lib/media";
 
 // Brand library: client-provided brand material (uploaded by ops / admin) + the brand's approved work.
 
@@ -28,8 +29,7 @@ export async function canSeeLocked(me) {
 async function sign(paths) {
   const list = [...new Set(paths.filter(Boolean))];
   if (!list.length) return {};
-  const { data } = await db().storage.from(BUCKET).createSignedUrls(list, 3600);
-  return Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+  return mediaLinks(list);
 }
 const withLinks = (f, signed) => {
   // On Google Drive: open in Drive, download straight from Drive, and Google's preview picture

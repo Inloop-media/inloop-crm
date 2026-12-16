@@ -34,6 +34,8 @@ const PAGE_SCOPES = [
   ["/notes", []],
   ["/amigo", []],
   ["/feedback", []],
+  // The live daily report rebuilds from every task, lead and meeting: open it again to see the latest
+  ["/reports", []],
 ];
 const HOME = ["tasks", "leads", "requirements", "meetings"];
 const NEVER = ["announcements", "celebrations"]; // handled by their popups

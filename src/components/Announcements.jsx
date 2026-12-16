@@ -6,6 +6,7 @@ import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
 import { createClient } from "@/lib/supabase/browser";
 import { announcementUploadUrl, deleteAnnouncement, postAnnouncement } from "@/app/(crm)/announcements/actions";
+import { small } from "@/lib/mediaThumb";
 
 const when = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const isImg = (f) => /^image\//.test(f?.type || "") || /\.(jpe?g|png|webp|gif|avif)$/i.test(f?.name || "");
@@ -37,7 +38,7 @@ export function Extras({ a, light = false }) {
       {a.file && isImg(a.file) && (
         <a href={a.file.href} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-2xl border border-line">
           {/* eslint-disable-next-line @next/next/no-img-element -- signed storage URL */}
-          <img src={a.file.href} alt={a.file.name} className="max-h-[360px] w-full object-cover" />
+          <img src={small(a.file.href, 900)} alt={a.file.name} className="max-h-[360px] w-full object-cover" />
         </a>
       )}
       <div className="flex flex-wrap gap-2">

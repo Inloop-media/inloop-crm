@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/browser";
 import { DOC_KINDS, IMAGE_EXT, PROPOSAL_STAGES } from "@/lib/constants";
 import { fmtDateTime } from "@/lib/format";
 import { addDocument, approveDeck, pickUpBrief, removeDocument, requestDeckChanges, retryStep, saveCommercials, startUpload, submitForCrl } from "@/app/(crm)/briefs/actions";
+import FileThumb from "@/components/FileThumb";
 
 const EDITABLE = ["picked_up", "crl_failed"];
 const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -88,8 +89,7 @@ function DocSlot({ leadId, def, docs, editable }) {
               {images.map((d) => (
                 <div key={d.id} className="group relative aspect-square overflow-hidden rounded-xl bg-panel shadow-[var(--card-shadow)]">
                   <a href={d.href} target="_blank" rel="noreferrer" title={d.name}>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- signed storage URL */}
-                    <img src={d.href} alt={d.name} loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+                    <FileThumb f={{ ...d, storage_path: d.storage_path || "file" }} className="h-full w-full" />
                   </a>
                   {editable && (
                     <button

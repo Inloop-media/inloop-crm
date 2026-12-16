@@ -6,6 +6,7 @@ import { listGroups } from "@/lib/leads";
 import { teamLeadIdsOf } from "@/lib/groups";
 import { logTask, notifyTask, TASK_FIELDS } from "@/lib/tasks";
 import { platformList, platformLabel } from "@/lib/constants";
+import { mediaLinks } from "@/lib/media";
 
 const POSTABLE = ["post", "carousel", "story", "reel", "video"];
 const IST_DAY = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
@@ -112,8 +113,7 @@ export async function postingKit(itemId) {
     const paths = files.filter((f) => f.storage_path).map((f) => f.storage_path);
     let signed = {};
     if (paths.length) {
-      const { data: s } = await db().storage.from("lead-docs").createSignedUrls(paths, 3600);
-      signed = Object.fromEntries((s || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+      signed = mediaLinks(paths);
     }
     files = files.map((f) => {
       const href = f.storage_path ? signed[f.storage_path] || "" : f.url;

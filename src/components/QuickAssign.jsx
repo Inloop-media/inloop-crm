@@ -54,13 +54,13 @@ function Chip({ on, onClick, children, danger }) {
   );
 }
 
-export default function QuickAssign({ brands, people, defaultBrand = "", label = "New task", className = "btn-primary btn-sm" }) {
+export default function QuickAssign({ brands, people, defaultBrand = "", label = "New task", className = "btn-primary btn-sm", campaigns = [], defaultCampaign = "" }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
-  const empty = { brand: defaultBrand, title: "", kind: "post", assignee_id: "", due_at: dueIn(1), brief: "", priority: "medium" };
+  const empty = { brand: defaultBrand, campaign_id: defaultCampaign, title: "", kind: "post", assignee_id: "", due_at: dueIn(1), brief: "", priority: "medium" };
   const [f, setF] = useState(empty);
   const [moreKinds, setMoreKinds] = useState(false);
   const [pickDate, setPickDate] = useState(false);
@@ -138,7 +138,7 @@ export default function QuickAssign({ brands, people, defaultBrand = "", label =
       setFolders([]);
       setRaw(null);
       setDone(`“${f.title}” given to ${who?.name.split(" ")[0] || "them"}.`);
-      if (again) setF({ ...empty, brand: f.brand, kind: f.kind, assignee_id: f.assignee_id, due_at: f.due_at, priority: f.priority });
+      if (again) setF({ ...empty, brand: f.brand, campaign_id: f.campaign_id, kind: f.kind, assignee_id: f.assignee_id, due_at: f.due_at, priority: f.priority });
       else {
         setF({ ...empty, brand: f.brand });
         setOpen(false);
@@ -195,7 +195,7 @@ export default function QuickAssign({ brands, people, defaultBrand = "", label =
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <Label htmlFor="qa-brand">Brand</Label>
-                    <select id="qa-brand" className="field" value={f.brand} onChange={(e) => (setFolders([]), set("brand")(e))}>
+                    <select id="qa-brand" className="field" value={f.brand} onChange={(e) => (setFolders([]), setF((v) => ({ ...v, brand: e.target.value, campaign_id: "" })))}>
                       <option value="">Pick a brand…</option>
                       {brands.map((b) => (
                         <option key={b.id} value={b.id}>
@@ -209,6 +209,21 @@ export default function QuickAssign({ brands, people, defaultBrand = "", label =
                     <PersonSelect people={people} value={f.assignee_id} onChange={set("assignee_id")} kind={f.kind} />
                   </div>
                 </div>
+                {campaigns.some((c) => c.brand_id === f.brand && c.status === "active") && (
+                  <div>
+                    <Label htmlFor="qa-campaign">Campaign</Label>
+                    <select id="qa-campaign" className="field" value={f.campaign_id} onChange={set("campaign_id")}>
+                      <option value="">Not part of a campaign</option>
+                      {campaigns
+                        .filter((c) => c.brand_id === f.brand && c.status === "active")
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
 
                 <div>
                   <Label>Due</Label>

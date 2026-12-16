@@ -4,6 +4,7 @@ import { db } from "@/lib/supabase/server";
 import { MEMBER_FIELDS } from "@/lib/auth";
 import { CLOSED_STATUSES } from "@/lib/constants";
 import { canSeeAllLeads, canSeeLead, canSeeMeetingKind, canSeeProposal, isSalesHead, salesTeam } from "@/lib/permissions";
+import { mediaLinks } from "@/lib/media";
 
 /** Whose leads this member sees when they can't see all: their own, plus their team's if they head sales. */
 const ownerIds = (me) => [me.id, ...salesTeam(me)];
@@ -184,8 +185,7 @@ export async function signDocs(docs) {
   const paths = docs.filter((d) => d.storage_path).map((d) => d.storage_path);
   let signed = {};
   if (paths.length) {
-    const { data } = await db().storage.from("lead-docs").createSignedUrls(paths, 3600);
-    signed = Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    signed = mediaLinks(paths);
   }
   return docs.map((d) => ({ ...d, href: d.storage_path ? signed[d.storage_path] || "" : d.url }));
 }

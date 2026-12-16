@@ -19,6 +19,7 @@ import { db } from "@/lib/supabase/server";
 import { canAssignTasks, canEditCalendar, canOnboard, canSeeBrands, canLockCalendar, canDeleteCalendar, canSetPlan } from "@/lib/permissions";
 import { OPEN_TASK, taskKindLabel } from "@/lib/constants";
 import { fmtDay } from "@/lib/format";
+import { mediaLinks } from "@/lib/media";
 
 export async function generateMetadata({ params }) {
   const { id } = await params;
@@ -43,8 +44,7 @@ async function library(tasks) {
   const paths = final.filter((f) => f.storage_path).map((f) => f.storage_path);
   let signed = {};
   if (paths.length) {
-    const { data } = await db().storage.from("lead-docs").createSignedUrls(paths, 3600);
-    signed = Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    signed = mediaLinks(paths);
   }
   return final
     .map((f) => ({ ...fileLinks(f, signed), task: byTask[f.task_id] }))

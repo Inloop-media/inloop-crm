@@ -10,8 +10,9 @@ import { pingLive } from "@/lib/live";
 import { canAssignTo, canEditFeedback, getTask, logTask, notifyTask, productionPeople, sharerIds, taskAudience, TASK_FIELDS, withLeadFlags } from "@/lib/tasks";
 import { MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, RAW_WHAT, TASK_KINDS, TASK_STATUSES, taskKindLabel } from "@/lib/constants";
 import { askTargets, asksOf } from "@/lib/updateAsks";
-import { canAskUpdate, canAssignTasks, canPostContent, canReviewTask, canSeeCalendar, isOpsHead } from "@/lib/permissions";
+import { canAskUpdate, canAssignTasks, canPostContent, canReopenTask, canReviewTask, canSeeCalendar, isOpsHead } from "@/lib/permissions";
 import { postingKit, queuePosting } from "@/lib/posting";
+import { campaignOf } from "@/lib/campaigns";
 import { closeRequirementFromTask, requirementAudience } from "@/lib/requirements";
 
 const str = (v, max = 4000) => String(v ?? "").trim().slice(0, max);
@@ -114,7 +115,8 @@ export async function createTask(brandId, input) {
   if (due === undefined) return { ok: false, error: "The due date isn't valid." };
 
   const priority = PRIORITIES.some((p) => p.id === input.priority) ? input.priority : "medium";
-  const row = { brand_id: brandId, title, kind, brief: str(input.brief, 8000), assignee_id: assignee.id, assigned_by: me.id, due_at: due, priority };
+  const campaign = await campaignOf(brandId, input.campaign_id);
+  const row = { brand_id: brandId, title, kind, brief: str(input.brief, 8000), assignee_id: assignee.id, assigned_by: me.id, due_at: due, priority, ...(campaign ? { campaign_id: campaign.id } : {}) };
   let { data: task, error } = await db().from("tasks").insert(row).select(TASK_FIELDS).single();
   if (error && /priority/.test(error.message)) {
     // Before migration 017: save without a priority
@@ -223,6 +225,11 @@ export async function updateTask(id, patch) {
   if ("brief" in patch && str(patch.brief, 8000) !== (task.brief || "")) changes.brief = str(patch.brief, 8000);
   if ("kind" in patch && patch.kind !== task.kind && TASK_KINDS.some((k) => k.id === patch.kind)) changes.kind = patch.kind;
   if ("priority" in patch && patch.priority !== (task.priority || "medium") && PRIORITIES.some((p) => p.id === patch.priority)) changes.priority = patch.priority;
+  if ("campaign_id" in patch && (patch.campaign_id || null) !== (task.campaign_id || null)) {
+    const c = await campaignOf(task.brand_id, patch.campaign_id);
+    if (patch.campaign_id && !c) return { ok: false, error: "That campaign isn't under this brand." };
+    changes.campaign_id = c?.id || null;
+  }
   if ("due_at" in patch) {
     const due = dueAt(patch.due_at);
     if (due === undefined) return { ok: false, error: "The due date isn't valid." };
@@ -256,7 +263,7 @@ export async function updateTask(id, patch) {
     // The person who gave it in the first place knows who is doing it now
     if (forwarded && task.assigned_by !== newAssignee.id) after(() => notifyTask([task.assigned_by], after_, "Task passed on", `${first} gave it to ${newAssignee.name.split(" ")[0]} — ${first} checks it before it comes back to you.`));
   } else if (task.assignee_id && task.assignee_id !== me.id) {
-    const LABEL = { title: "title", brief: "brief", kind: "type", priority: "priority", due_at: "due date" };
+    const LABEL = { title: "title", brief: "brief", kind: "type", priority: "priority", due_at: "due date", campaign_id: "campaign" };
     const what = fields.map((f) => LABEL[f]).filter(Boolean);
     const due = changes.due_at ? ` — now due ${new Date(changes.due_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : "";
     if (what.length) after(() => notifyTask([task.assignee_id], after_, "✏️ Task updated", `${first} changed the ${what.join(", ").replace(/, ([^,]*)$/, " and $1")}${due}`));
@@ -410,6 +417,72 @@ export async function reviewTask(id, action, { feedback = "", assignee_id, due_a
     if (posting) refresh(posting);
   }
   refresh(task, { ...task, ...changes });
+  return { ok: true };
+}
+
+/**
+ * Open an approved task again (admin, or the CBO over the person): it goes back to them as a new revision
+ * with the reason as what to change, and they're told.
+ */
+export async function reopenTask(id, reason, due_at = "") {
+  const me = await requireMember();
+  const task = await loadTask(id);
+  if (!task) return { ok: false, error: "Task not found." };
+  if (!canReopenTask(me, task)) return { ok: false, error: "Only admin or the CBO over this team can reopen it." };
+  if (task.status !== "done") return { ok: false, error: "Only an approved task can be reopened." };
+  const note = str(reason, 4000);
+  if (!note) return { ok: false, error: "Say why it's being reopened." };
+  const due = due_at ? dueAt(due_at) : null;
+  if (due === undefined) return { ok: false, error: "The new deadline isn't valid." };
+  const now = new Date().toISOString();
+  const revision = task.revision + 1;
+  const { error } = await db()
+    .from("tasks")
+    .update({ status: "revision", revision, feedback: note, done_at: null, lead_ok_at: null, lead_ok_by: null, updated_at: now, due_soon_notified_at: null, overdue_notified_at: null, ...(due ? { due_at: due } : {}) })
+    .eq("id", id)
+    .eq("status", "done");
+  if (error) return { ok: false, error: error.message };
+  await logTask(id, me.id, "reopened", { feedback: note, revision });
+  await revisedFolder(task, revision, me.id);
+  if (task.assignee_id && task.assignee_id !== me.id) after(() => notifyTask([task.assignee_id], task, `↩️ ${me.name.split(" ")[0]} reopened this task`, note.slice(0, 140)));
+  refresh(task, { ...task, status: "revision", revision });
+  return { ok: true };
+}
+
+/* ------------------------------ Campaigns ------------------------------ */
+
+/** A new campaign under a brand: managers, CBOs and admin. */
+export async function createCampaign(brandId, input) {
+  const me = await requireMember();
+  if (!canAssignTasks(me)) return { ok: false, error: "Only managers, CBOs and admin make campaigns." };
+  const brand = await getBrand(brandId);
+  if (!brand) return { ok: false, error: "Brand not found." };
+  const name = str(input?.name, 120);
+  if (!name) return { ok: false, error: "Give the campaign a name." };
+  const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? v : null);
+  const { data, error } = await db().from("campaigns").insert({ brand_id: brandId, name, starts_on: day(input.starts_on), ends_on: day(input.ends_on), created_by: me.id }).select("id").single();
+  if (error) return { ok: false, error: /campaigns/.test(error.message) ? "Run migration 049_campaigns.sql in Supabase first." : error.message };
+  revalidatePath("/tasks");
+  pingLive("tasks");
+  return { ok: true, id: data.id };
+}
+
+/** Rename a campaign or mark it done / active again. */
+export async function updateCampaign(id, patch) {
+  const me = await requireMember();
+  if (!canAssignTasks(me)) return { ok: false, error: "Only managers, CBOs and admin change campaigns." };
+  const changes = {};
+  if ("name" in patch) {
+    const name = str(patch.name, 120);
+    if (!name) return { ok: false, error: "Give the campaign a name." };
+    changes.name = name;
+  }
+  if ("status" in patch && ["active", "done"].includes(patch.status)) changes.status = patch.status;
+  if (!Object.keys(changes).length) return { ok: true };
+  const { error } = await db().from("campaigns").update(changes).eq("id", id);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/tasks");
+  pingLive("tasks");
   return { ok: true };
 }
 

@@ -5,6 +5,7 @@ import { pushTo } from "@/lib/push";
 import { dmContacts } from "@/lib/dm";
 import { runnersOf, teamLeadIdsOf } from "@/lib/groups";
 import { canAnnounce, canAssignTasks, canMakeGroups } from "@/lib/permissions";
+import { mediaLinks } from "@/lib/media";
 
 // Chat — LOOP's own Slack-style messaging (migration 043).
 //   Channels: team / brand / project / department / announcements. Public ones anyone can join;
@@ -220,8 +221,7 @@ async function sign(messages) {
   const paths = messages.flatMap((m) => (m.attachments || []).map((a) => a.path)).filter(Boolean);
   let signed = {};
   if (paths.length) {
-    const { data: urls } = await db().storage.from(BUCKET).createSignedUrls(paths, 3600);
-    signed = Object.fromEntries((urls || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    signed = mediaLinks(paths);
   }
   for (const m of messages) m.attachments = (m.attachments || []).map((a) => ({ ...a, href: signed[a.path] || "" }));
 }

@@ -2,6 +2,7 @@ import "server-only";
 import { after } from "next/server";
 import { db } from "@/lib/supabase/server";
 import { groupMemberIds, pushTo, staffIds } from "@/lib/push";
+import { mediaLinks } from "@/lib/media";
 
 // One WhatsApp-style conversation per brand between the client and the team (admin / ops + execution
 // heads). Messages and read marks live in Postgres; live updates go out over Supabase Realtime
@@ -51,8 +52,7 @@ export async function loadChat(brandId, limit = 400) {
   const paths = messages.flatMap((m) => (m.attachments || []).map((a) => a.path)).filter(Boolean);
   let signed = {};
   if (paths.length) {
-    const { data: urls } = await db().storage.from(BUCKET).createSignedUrls(paths, 3600);
-    signed = Object.fromEntries((urls || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    signed = mediaLinks(paths);
   }
   for (const m of messages) m.attachments = (m.attachments || []).map((a) => ({ ...a, href: signed[a.path] || "" }));
   return { messages, reads: { client: marks.client, team: marks.team }, mine: marks.byReader };

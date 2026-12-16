@@ -6,8 +6,8 @@ import { useEffect, useState, useTransition } from "react";
 import Linkify from "@/components/Linkify";
 import Icon from "@/components/Icon";
 import { getPostingKit, markPosted, unmarkPosted } from "@/app/(crm)/tasks/actions";
+import FileThumb from "@/components/FileThumb";
 
-const isImg = (n) => /\.(jpe?g|png|webp|gif|heic)$/i.test(n || "");
 const isVid = (n) => /\.(mp4|mov|webm|m4v)$/i.test(n || "");
 const day = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
 const when = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -17,23 +17,9 @@ function FileTile({ f, n }) {
     <li className="overflow-hidden rounded-xl border border-line bg-panel">
       <div className="relative bg-panel-2">
         {n && <span className="absolute left-2 top-2 z-[1] grid h-6 min-w-6 place-items-center rounded-full bg-black/65 px-1.5 text-[11px] font-semibold text-white">{n}</span>}
-        {f.drive && (isImg(f.name) || isVid(f.name)) ? (
-          // Google Drive file: Google's own preview picture (opens to play / view in Drive)
-          <a href={f.href} target="_blank" rel="noreferrer" className="relative block">
-            {/* eslint-disable-next-line @next/next/no-img-element -- Drive thumbnail */}
-            <img src={f.thumb} alt={f.name} className="aspect-[4/5] w-full object-cover" loading="lazy" referrerPolicy="no-referrer" />
-            {isVid(f.name) && <span className="absolute inset-0 grid place-items-center text-[28px] text-white drop-shadow">▶</span>}
-          </a>
-        ) : !f.drive && !f.link && isImg(f.name) && f.href ? (
-          // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
-          <img src={f.href} alt={f.name} className="aspect-[4/5] w-full object-cover" loading="lazy" />
-        ) : !f.drive && !f.link && isVid(f.name) && f.href ? (
-          <video src={f.href} controls playsInline preload="metadata" className="aspect-[9/16] max-h-[420px] w-full bg-black object-contain" />
-        ) : (
-          <span className="grid aspect-[4/3] place-items-center text-muted">
-            <Icon name={f.link ? "link" : "file"} size={20} />
-          </span>
-        )}
+        <a href={f.href || undefined} target="_blank" rel="noreferrer" className="block">
+          <FileThumb f={f} className="aspect-[4/3] w-full" iconSize={20} />
+        </a>
       </div>
       <div className="flex items-center gap-2 px-2.5 py-2 text-[12px]">
         <span className="min-w-0 flex-1 truncate">{f.link ? (/drive\.google|docs\.google/.test(f.href) ? "Google Drive" : f.name) : f.name}</span>

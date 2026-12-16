@@ -5,6 +5,7 @@ import Icon from "@/components/Icon";
 import ImageViewer from "@/components/ImageViewer";
 import { Avatar } from "@/components/ui";
 import { createClient } from "@/lib/supabase/browser";
+import { small } from "@/lib/mediaThumb";
 
 // WhatsApp-style chat between a brand and the Inloop team.
 // Live: Supabase Realtime broadcast on `chat-{brandId}` ("msg", "read", "typing"); a slow poll is the
@@ -75,9 +76,9 @@ export function Attachments({ files, onOpen }) {
         <div className={`grid gap-1 ${imgs.length > 1 ? "grid-cols-2" : ""}`}>
           {imgs.slice(0, 4).map((a, i) => (
             <div key={a.path || a.preview} className="group/img relative">
-              <button type="button" onClick={() => onOpen(a)} className="relative block w-full overflow-hidden rounded-xl">
+              <button type="button" onClick={() => onOpen({ ...a, gallery: imgs, at: i })} className="relative block w-full overflow-hidden rounded-xl">
                 {/* eslint-disable-next-line @next/next/no-img-element -- signed storage URL */}
-                <img src={a.href || a.preview} alt={a.name} loading="lazy" className={`w-full object-cover ${imgs.length > 1 ? "aspect-square" : "max-h-80"}`} />
+                <img src={small(a.href) || a.preview} alt={a.name} loading="lazy" className={`w-full object-cover ${imgs.length > 1 ? "aspect-square" : "max-h-80"}`} />
                 {i === 3 && imgs.length > 4 && <span className="absolute inset-0 grid place-items-center bg-black/55 text-2xl font-medium text-white">+{imgs.length - 4}</span>}
               </button>
               {a.href && !(i === 3 && imgs.length > 4) && (
@@ -98,7 +99,7 @@ export function Attachments({ files, onOpen }) {
       )}
       {rest.map((a) =>
         isVid(a) && a.href ? (
-          <video key={a.path} src={a.href} controls playsInline preload="metadata" className="max-h-80 w-full rounded-xl bg-black" />
+          <video key={a.path} src={a.href} controls playsInline preload="none" className="max-h-80 w-full rounded-xl bg-black" />
         ) : (
           <a key={a.path || a.name} href={a.href || undefined} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-xl bg-black/[0.06] px-3 py-2.5 dark:bg-white/[0.06]">
             <span className={`grid h-10 w-9 shrink-0 place-items-center rounded-md text-[9px] font-bold text-white ${/pdf$/i.test(a.name) ? "bg-rose-500" : "bg-brand"}`}>{ext(a.name)}</span>

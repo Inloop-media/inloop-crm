@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/supabase/server";
+import { mediaLinks } from "@/lib/media";
 
 // Brand assets: what the sales team pitches with — company profiles, presentations and past work.
 // Files live in the lead-docs bucket under assets/; links (Drive, Behance, a site) are kept as they are.
@@ -18,8 +19,7 @@ export async function listAssets() {
   const paths = (data || []).filter((a) => a.storage_path).map((a) => a.storage_path);
   let signed = {};
   if (paths.length) {
-    const { data: s } = await db().storage.from("lead-docs").createSignedUrls(paths, 3600);
-    signed = Object.fromEntries((s || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    signed = mediaLinks(paths);
   }
   return { ok: true, assets: (data || []).map((a) => ({ ...a, href: a.storage_path ? signed[a.storage_path] || "" : a.url })) };
 }

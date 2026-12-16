@@ -6,6 +6,7 @@ import { MAKER_KINDS, OPEN_TASK, taskKindLabel } from "@/lib/constants";
 import { canAssignTasks, canSeeTask, headsTeam, leadTeam, myTeam } from "@/lib/permissions";
 import { operationsHeadIds, runnersOf, teamLeadIdsOf } from "@/lib/groups";
 import { listGroups } from "@/lib/leads";
+import { mediaLinks } from "@/lib/media";
 
 // "*" so newer columns (priority, migration 017) come along when they exist
 export const TASK_FIELDS =
@@ -13,6 +14,23 @@ export const TASK_FIELDS =
   "brand:brands(id, name, lead_id), assignee:members!tasks_assignee_id_fkey(id, name), assigner:members!tasks_assigned_by_fkey(id, name), " +
   // Set when the task was given from a brand's content calendar (a post / reel planned there)
   "calendar:calendar_items!calendar_items_task_id_fkey(id, publish_on, platform)";
+
+/**
+ * TASK_FIELDS for lists: every column except the brief. Lists never show it, and the briefs were almost half
+ * of what the home and tasks pages pulled from the database on every load and live refresh. One task's page
+ * (getTask) still reads everything. A new column on tasks must be added here too if a list needs it.
+ */
+export const TASK_LIST_FIELDS = TASK_FIELDS.replace(
+  "*, ",
+  "id, brand_id, title, kind, assignee_id, assigned_by, due_at, status, revision, feedback, due_soon_notified_at, overdue_notified_at, completed_at, done_at, created_at, updated_at, priority, hold_reason, held_from, held_at, held_by, for_task_id, post_item_id, lead_ok_at, lead_ok_by, campaign_id, ",
+);
+
+/** Runs a task list query; before migration 049 (no campaign_id yet) it asks again without campaigns. */
+export async function selectTasks(build) {
+  const res = await build(TASK_LIST_FIELDS);
+  if (res.error && /campaign_id/.test(res.error.message)) return build(TASK_LIST_FIELDS.replace("campaign_id, ", ""));
+  return res;
+}
 
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
 
@@ -53,14 +71,16 @@ export async function withLeadFlags(tasks) {
  *   all      → everything (heads / staff)
  */
 export async function listTasks(me, { view = "mine", brandId, status } = {}) {
-  let q = db().from("tasks").select(TASK_FIELDS).order("due_at", { ascending: true, nullsFirst: false }).limit(2000);
-  if (view === "mine") q = q.eq("assignee_id", me.id);
-  else if (!canAssignTasks(me)) return [];
-  else if (view === "review") q = q.in("status", ["completed", "client_rejected"]);
-  else if (view === "assigned") q = q.eq("assigned_by", me.id);
-  if (brandId) q = q.eq("brand_id", brandId);
-  if (status) q = q.eq("status", status);
-  const { data, error } = await q;
+  if (view !== "mine" && !canAssignTasks(me)) return [];
+  const { data, error } = await selectTasks((fields) => {
+    let q = db().from("tasks").select(fields).order("due_at", { ascending: true, nullsFirst: false }).limit(2000);
+    if (view === "mine") q = q.eq("assignee_id", me.id);
+    else if (view === "review") q = q.in("status", ["completed", "client_rejected"]);
+    else if (view === "assigned") q = q.eq("assigned_by", me.id);
+    if (brandId) q = q.eq("brand_id", brandId);
+    if (status) q = q.eq("status", status);
+    return q;
+  });
   if (error) return [];
   return withLeadFlags(data || []);
 }
@@ -82,8 +102,7 @@ export async function getTask(me, id) {
   const paths = files.filter((f) => f.storage_path).map((f) => f.storage_path);
   let signed = {};
   if (paths.length) {
-    const { data } = await db().storage.from("lead-docs").createSignedUrls(paths, 3600);
-    signed = Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    signed = mediaLinks(paths);
   }
   const [raws, forTask, { data: folders }, { data: post }] = await Promise.all([
     rawRequests(id),
@@ -124,8 +143,7 @@ async function rawRequests(taskId) {
   const paths = (files || []).filter((f) => f.storage_path).map((f) => f.storage_path);
   let signed = {};
   if (paths.length) {
-    const { data: s } = await db().storage.from("lead-docs").createSignedUrls(paths, 3600);
-    signed = Object.fromEntries((s || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    signed = mediaLinks(paths);
   }
   return data.map((r) => ({
     ...r,
@@ -283,7 +301,7 @@ export async function taskBadge(me) {
 export async function leadTeamTasks(me) {
   const team = leadTeam(me).filter(isUuid);
   if (!team.length) return [];
-  const { data, error } = await db().from("tasks").select(TASK_FIELDS).in("assignee_id", team).not("status", "in", "(done)").order("due_at", { ascending: true, nullsFirst: false }).limit(300);
+  const { data, error } = await selectTasks((fields) => db().from("tasks").select(fields).in("assignee_id", team).not("status", "in", "(done)").order("due_at", { ascending: true, nullsFirst: false }).limit(300));
   if (error) return [];
   return withLeadFlags(data || []);
 }
@@ -291,7 +309,7 @@ export async function leadTeamTasks(me) {
 /** Everything a team lead's people have (every stage, done too) plus their own — for their Tasks page. */
 export async function leadAllTasks(me) {
   const ids = [...leadTeam(me), me.id].filter(isUuid);
-  const { data, error } = await db().from("tasks").select(TASK_FIELDS).in("assignee_id", ids).order("due_at", { ascending: true, nullsFirst: false }).limit(1500);
+  const { data, error } = await selectTasks((fields) => db().from("tasks").select(fields).in("assignee_id", ids).order("due_at", { ascending: true, nullsFirst: false }).limit(1500));
   if (error) return [];
   return withLeadFlags(data || []);
 }
@@ -300,7 +318,7 @@ export async function leadAllTasks(me) {
 export async function leadQueue(me, { count = false } = {}) {
   const team = leadTeam(me).filter(isUuid);
   if (!team.length) return count ? 0 : [];
-  const { data, error } = await db().from("tasks").select(count ? "id, status, assignee_id, assigned_by, lead_ok_at" : TASK_FIELDS).eq("status", "completed").in("assignee_id", team).limit(300);
+  const { data, error } = await selectTasks((fields) => db().from("tasks").select(count ? "id, status, assignee_id, assigned_by, lead_ok_at" : fields).eq("status", "completed").in("assignee_id", team).limit(300));
   if (error) return count ? 0 : [];
   const mineToCheck = (await withLeadFlags(data || [])).filter((t) => t.with_lead && t.lead_ids.includes(me.id));
   return count ? mineToCheck.length : mineToCheck;
@@ -316,8 +334,7 @@ export async function reviewFiles(tasks) {
   const paths = files.filter((f) => f.storage_path).map((f) => f.storage_path);
   let signed = {};
   if (paths.length) {
-    const { data: s } = await db().storage.from("lead-docs").createSignedUrls(paths, 3600);
-    signed = Object.fromEntries((s || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    signed = mediaLinks(paths);
   }
   const out = {};
   for (const f of files) {

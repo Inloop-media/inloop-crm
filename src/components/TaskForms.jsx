@@ -11,7 +11,7 @@ import DrivePicker from "@/components/DrivePicker";
 import { setTaskFolders } from "@/app/(crm)/drive/actions";
 import { createClient } from "@/lib/supabase/browser";
 import TaskFilesField, { uploadTaskFiles } from "@/components/TaskFilesField";
-import { addTaskFile, addTaskInstruction, addTaskNote, createTask, holdTask, leadReview, resumeTask, deleteTask, removeTaskFile, reviewTask, setTaskStatus, startTaskUpload, updateTask } from "@/app/(crm)/tasks/actions";
+import { addTaskFile, addTaskInstruction, addTaskNote, createTask, holdTask, leadReview, reopenTask, resumeTask, deleteTask, removeTaskFile, reviewTask, setTaskStatus, startTaskUpload, updateTask } from "@/app/(crm)/tasks/actions";
 import { MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, TASK_KINDS, TASK_STATUSES } from "@/lib/constants";
 
 const KIND_GROUP = { head: "Managers / CBOs", design: "Designers", development: "Developers", video: "Video editors", production: "Production", performance: "Performance", social: "Social media", strategy: "Creative strategists", sales: "Sales", execution: "CBO" };
@@ -649,8 +649,39 @@ export function ReviewPanel({ task, people }) {
   return <p className="text-sm text-muted">{s === "done" ? "Approved and done." : `With ${task.assignee?.name || "the team"} — you'll be notified when it's completed.`}</p>;
 }
 
+/** An approved task opened again by admin / the CBO: why, and an optional new deadline. */
+export function ReopenPanel({ task }) {
+  const { pending, error, run, said } = useRun();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [due, setDue] = useState("");
+  if (said) return <DoneNote big>{said}</DoneNote>;
+  if (!open)
+    return (
+      <button onClick={() => setOpen(true)} className="btn-ghost justify-center">
+        <Icon name="refresh" size={14} /> Reopen task
+      </button>
+    );
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[13px] text-muted">It goes back to {task.assignee?.name || "them"} as a new revision, with your note.</p>
+      <textarea className="field resize-y" rows={3} autoFocus placeholder="Why is it being reopened? What should change?" value={note} onChange={(e) => setNote(e.target.value)} />
+      <RevisionDue value={due} onChange={setDue} current={task.due_at} />
+      <div className="flex gap-2">
+        <button onClick={() => run(() => reopenTask(task.id, note, due), null, "Reopened — they've been told")} disabled={pending || !note.trim()} className="btn-primary">
+          <Icon name="refresh" size={14} /> Reopen
+        </button>
+        <button onClick={() => setOpen(false)} disabled={pending} className="btn-ghost">
+          Cancel
+        </button>
+      </div>
+      {error && <p className="text-xs text-rose-400">{error}</p>}
+    </div>
+  );
+}
+
 /** Edit the task (title, type, brief, assignee, due, priority) or delete it — for the head. The person doing it is told what changed. */
-export function TaskAdmin({ task, people }) {
+export function TaskAdmin({ task, people, campaigns = [] }) {
   const router = useRouter();
   const { pending, error, run } = useRun();
   const [title, setTitle] = useState(task.title || "");
@@ -659,6 +690,7 @@ export function TaskAdmin({ task, people }) {
   const [due, setDue] = useState(toLocal(task.due_at));
   const [assignee, setAssignee] = useState(task.assignee_id || "");
   const [priority, setPriority] = useState(task.priority || "medium");
+  const [campaign, setCampaign] = useState(task.campaign_id || "");
   const [saved, setSaved] = useState(false);
   // A new note and files (images, references) for the person doing it
   const [note, setNote] = useState("");
@@ -674,6 +706,7 @@ export function TaskAdmin({ task, people }) {
     ...(due !== toLocal(task.due_at) ? { due_at: due } : {}),
     ...(priority !== (task.priority || "medium") ? { priority } : {}),
     ...(assignee !== (task.assignee_id || "") ? { assignee_id: assignee } : {}),
+    ...(campaign !== (task.campaign_id || "") ? { campaign_id: campaign } : {}),
   };
   const changed = Object.keys(patch).length > 0 || foldersChanged || Boolean(note.trim()) || files.length > 0;
   // Posting tasks come from the calendar and shoots from a request — their type stays as it is
@@ -722,6 +755,21 @@ export function TaskAdmin({ task, people }) {
         <span className="text-xs text-muted">Priority</span>
         <PrioritySelect value={priority} onChange={setPriority} />
       </label>
+      {campaigns.length > 0 && (
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs text-muted">Campaign</span>
+          <select className="field" value={campaign} onChange={(e) => setCampaign(e.target.value)}>
+            <option value="">Not part of a campaign</option>
+            {campaigns
+              .filter((c) => c.status === "active" || c.id === task.campaign_id)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
       <div className="flex items-center gap-2">
         <button
           onClick={() => {

@@ -8,6 +8,7 @@ import Icon from "@/components/Icon";
 import { BrandMark } from "@/components/ui";
 import { createClient } from "@/lib/supabase/browser";
 import { addLibraryItems, createLibraryFolder, deleteLibraryFolder, deleteLibraryItem, finishLibraryDriveUpload, libraryFilesToMove, libraryUploadUrl, moveLibraryFileToDrive, moveLibraryItem, moveLibraryItemToSub, startLibraryDriveUpload } from "@/app/(crm)/library/actions";
+import FileThumb from "@/components/FileThumb";
 
 const MAX = 50 * 1024 * 1024;
 
@@ -31,9 +32,6 @@ function sendToDrive(url, file, onProgress) {
   });
 }
 const dateFmt = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
-const isImg = (f) => /^image\//.test(f.type || "") || /\.(jpe?g|png|webp|gif|avif|svg)$/i.test(f.name || "");
-const isVid = (f) => /^video\//.test(f.type || "") || /\.(mp4|mov|webm|m4v)$/i.test(f.name || "");
-const ext = (name) => (String(name).includes(".") ? String(name).split(".").pop().slice(0, 4).toUpperCase() : "FILE");
 const fmtSize = (n) => (!n ? "" : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 // "Brand identity/Logos/x.png" picked with Upload folder → which section a top folder name belongs to
 const SECTION_BY_NAME = { "brand identity": "identity", identity: "identity", branding: "identity", images: "images", photos: "images", videos: "videos", video: "videos", documents: "documents", docs: "documents", other: "other" };
@@ -63,24 +61,7 @@ function FileCard({ f, canManage, canDelete = false, folders, onDelete, onMove, 
   return (
     <div className="group flex flex-col overflow-hidden rounded-2xl border border-line bg-panel">
       <a href={f.href || undefined} target="_blank" rel="noreferrer" className="relative block aspect-[4/3] overflow-hidden bg-panel-2">
-        {f.thumb && (isImg(f) || isVid(f)) ? (
-          // eslint-disable-next-line @next/next/no-img-element -- Google Drive preview picture
-          <img src={f.thumb} alt={f.name} loading="lazy" referrerPolicy="no-referrer" className={`h-full w-full transition group-hover:scale-[1.03] ${f.folder === "identity" || /\.(png|svg|webp)$/i.test(f.name || "") ? "object-contain p-4" : "object-cover"}`} />
-        ) : f.href && isImg(f) ? (
-          // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
-          <img src={f.href} alt={f.name} loading="lazy" className={`h-full w-full transition group-hover:scale-[1.03] ${f.folder === "identity" || /\.(png|svg|webp)$/i.test(f.name || "") ? "object-contain p-4" : "object-cover"}`} />
-        ) : f.href && isVid(f) ? (
-          <video src={`${f.href}#t=0.5`} preload="metadata" muted playsInline className="h-full w-full object-cover" />
-        ) : (
-          <span className="grid h-full w-full place-items-center">
-            <span className={`grid h-14 w-12 place-items-center rounded-lg text-[11px] font-bold text-white ${link ? "bg-sky-500" : /pdf/i.test(ext(f.name)) ? "bg-rose-500" : "bg-brand"}`}>{link ? <Icon name="link" size={18} /> : ext(f.name)}</span>
-          </span>
-        )}
-        {isVid(f) && f.href && (
-          <span className="absolute bottom-2 left-2 grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white">
-            <Icon name="video" size={13} />
-          </span>
-        )}
+        <FileThumb f={f} className="h-full w-full" />
       </a>
       <div className="flex flex-1 flex-col gap-2 p-3">
         <div className="min-w-0">

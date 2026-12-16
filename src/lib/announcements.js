@@ -1,6 +1,7 @@
 import "server-only";
 // Announcements: admin and the CBOs post; everyone gets a push and a pop-up until they press "Got it".
 import { db } from "@/lib/supabase/server";
+import { mediaLinks } from "@/lib/media";
 
 const BUCKET = "lead-docs";
 const FIELDS = "id, title, body, link, file_path, file_name, file_type, created_at, author:members!announcements_author_id_fkey(id, name)";
@@ -10,8 +11,7 @@ async function withFiles(rows) {
   const paths = rows.filter((a) => a.file_path).map((a) => a.file_path);
   let signed = {};
   if (paths.length) {
-    const { data } = await db().storage.from(BUCKET).createSignedUrls(paths, 3600);
-    signed = Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    signed = mediaLinks(paths);
   }
   return rows.map(({ file_path, ...a }) => ({ ...a, file: file_path && signed[file_path] ? { href: signed[file_path], name: a.file_name || "file", type: a.file_type || "" } : null }));
 }

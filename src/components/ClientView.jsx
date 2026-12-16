@@ -61,25 +61,12 @@ function UpcomingCalendar({ items }) {
   );
 }
 
-const isImg = (n) => /\.(jpe?g|png|webp|gif)$/i.test(n || "");
-const isVid = (n) => /\.(mp4|mov|webm|m4v)$/i.test(n || "");
 
-function Media({ f, title, big }) {
-  const cls = `w-full bg-panel-2 ${big ? "max-h-[70vh] object-contain" : "aspect-square object-cover"}`;
-  if (f.drive)
-    return (
-      <a href={f.download}>
-        <FileThumb f={f} className={big ? "min-h-40 w-full bg-panel-2" : "aspect-square w-full bg-panel-2"} fit={big ? "max-h-[70vh] object-contain" : "object-cover"} />
-      </a>
-    );
-  if (isImg(f.name) && f.href)
-    // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
-    return <img src={f.href} alt={title} className={cls} loading="lazy" />;
-  if (isVid(f.name) && f.href) return <video src={f.href} className={`${cls} bg-black`} controls={big} muted={!big} playsInline preload="metadata" />;
+function Media({ f, big }) {
+  // The file's type, not a preview (previews were the CRM's biggest download cost); it opens in a new tab
   return (
-    <a href={f.href} target="_blank" rel="noreferrer" className={`grid place-items-center gap-2 p-6 text-sm text-muted ${big ? "min-h-40" : "aspect-square"} bg-panel-2`}>
-      <Icon name={f.storage_path ? "file" : "link"} size={22} />
-      <span className="max-w-full truncate px-2">{f.name}</span>
+    <a href={f.href || f.download || undefined} target="_blank" rel="noreferrer" className="block">
+      <FileThumb f={f} className={big ? "min-h-40 w-full" : "aspect-square w-full"} />
     </a>
   );
 }

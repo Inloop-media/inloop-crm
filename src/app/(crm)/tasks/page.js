@@ -16,6 +16,8 @@ import { requireMember } from "@/lib/auth";
 import { leadAllTasks, listMakers, listTasks } from "@/lib/tasks";
 import { canAssignTasks, headsTeam, leadTeam, myTeam } from "@/lib/permissions";
 import { OPEN_TASK } from "@/lib/constants";
+import { listCampaigns } from "@/lib/campaigns";
+import CampaignNew, { CampaignStatus } from "@/components/CampaignNew";
 
 export const metadata = { title: "Tasks" };
 /** The brands in a list of tasks, for the brand filter. */
@@ -35,6 +37,127 @@ const KIND_LABEL = {
   sales: "Sales",
   head: "Manager",
 };
+
+const APPROVED = ["ready", "sent_to_client", "done"];
+const toCheck = (t) => ["completed", "client_rejected"].includes(t.status);
+/** How far a set of tasks has got: approved / all (on hold left out). */
+const progress = (list) => {
+  const counted = list.filter((t) => t.status !== "on_hold");
+  return { total: counted.length, approved: counted.filter((t) => APPROVED.includes(t.status)).length };
+};
+function Bar({ p, className = "h-1.5" }) {
+  return (
+    <span className={`block overflow-hidden rounded-full bg-panel-2 ${className}`}>
+      <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${p.total ? (p.approved / p.total) * 100 : 0}%` }} />
+    </span>
+  );
+}
+
+/** One card per brand: what's waiting, what's late, what's moving, how much is approved. Opens the brand's tasks. */
+function BrandCards({ tasks, campaigns, link }) {
+  const brands = [...new Map(tasks.filter((t) => t.brand).map((t) => [t.brand.id, t.brand.name])).entries()]
+    .map(([id, name]) => {
+      const mine = tasks.filter((t) => t.brand_id === id);
+      const open = mine.filter((t) => OPEN_TASK.includes(t.status));
+      return {
+        id,
+        name,
+        check: mine.filter(toCheck).length,
+        late: open.filter(overdue).length,
+        open: open.length,
+        hold: mine.filter((t) => t.status === "on_hold").length,
+        p: progress(mine),
+        campaigns: campaigns.filter((c) => c.brand_id === id && c.status === "active"),
+      };
+    })
+    .sort((a, b) => b.late - a.late || b.check - a.check || b.open - a.open || a.name.localeCompare(b.name));
+  if (!brands.length) return <Panel title="No tasks yet"><p className="text-sm text-muted">Give a task to a brand and it shows up here.</p></Panel>;
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {brands.map((b) => (
+        <Link key={b.id} href={link(b.id)} className="card card-hover flex flex-col gap-4 p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="truncate text-[20px] font-medium tracking-[-0.02em]">{b.name}</h3>
+              <p className="mt-0.5 truncate text-[12px] text-muted">{b.campaigns.length ? b.campaigns.map((c) => c.name).join(" · ") : "No campaign running"}</p>
+            </div>
+            <Icon name="arrow" size={15} className="mt-1.5 shrink-0 text-muted" />
+          </div>
+          <div className="grid grid-cols-4 gap-2 text-center">
+            {[
+              ["To check", b.check, "text-violet-500"],
+              ["Late", b.late, "text-rose-500"],
+              ["Working", b.open, "text-sky-500"],
+              ["On hold", b.hold, "text-amber-500"],
+            ].map(([label, n, tone]) => (
+              <div key={label} className="rounded-xl bg-panel-2 px-1 py-2">
+                <p className={`text-[22px] font-medium leading-none tabular-nums ${n ? tone : "text-faint"}`}>{n}</p>
+                <p className="mt-1 text-[10.5px] text-muted">{label}</p>
+              </div>
+            ))}
+          </div>
+          <div>
+            <Bar p={b.p} />
+            <p className="mt-1.5 text-[11.5px] text-muted">
+              {b.p.approved} of {b.p.total} approved
+            </p>
+          </div>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+/** A brand's campaigns above its tasks: each with how much of its work is approved; tap one to see only its tasks. */
+function CampaignBar({ brand, campaigns, tasks, picked, href, canEdit }) {
+  const mine = campaigns.filter((c) => c.brand_id === brand.id);
+  const none = tasks.filter((t) => !t.campaign_id);
+  const chip = (on) => `flex min-w-[170px] flex-col gap-2 rounded-2xl border px-4 py-3 text-left transition ${on ? "border-brand/50 bg-brand/[0.07]" : "border-line bg-panel hover:border-line-strong"}`;
+  const pc = mine.find((c) => c.id === picked);
+  return (
+    <section className="rise mb-5">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <Link href={href({ brand: "", campaign: "", view: "" })} className="btn-ghost btn-sm">
+          <Icon name="back" size={13} /> All brands
+        </Link>
+        <h2 className="text-[26px] font-light tracking-[-0.03em]">{brand.name}</h2>
+        <span className="ml-auto flex gap-2">
+          {pc && canEdit && <CampaignStatus id={pc.id} done={pc.status === "done"} />}
+          {canEdit && <CampaignNew brandId={brand.id} />}
+        </span>
+      </div>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        <Link href={href({ campaign: "" })} className={chip(!picked)}>
+          <span className="text-[13px] font-medium">All work</span>
+          <Bar p={progress(tasks)} className="h-1" />
+          <span className="text-[11px] text-muted">{progress(tasks).approved} / {progress(tasks).total} approved</span>
+        </Link>
+        {mine.map((c) => {
+          const p = progress(tasks.filter((t) => t.campaign_id === c.id));
+          return (
+            <Link key={c.id} href={href({ campaign: c.id })} className={chip(picked === c.id)}>
+              <span className="flex items-center gap-1.5 text-[13px] font-medium">
+                <span className="truncate">{c.name}</span>
+                {c.status === "done" && <span className="rounded-full bg-emerald-500/15 px-1.5 text-[10px] text-emerald-600 dark:text-emerald-400">done</span>}
+              </span>
+              <Bar p={p} className="h-1" />
+              <span className="text-[11px] text-muted">
+                {p.approved} / {p.total} approved{c.ends_on ? ` · ends ${new Date(`${c.ends_on}T12:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : ""}
+              </span>
+            </Link>
+          );
+        })}
+        {mine.length > 0 && none.length > 0 && (
+          <Link href={href({ campaign: "none" })} className={chip(picked === "none")}>
+            <span className="text-[13px] font-medium">Not in a campaign</span>
+            <Bar p={progress(none)} className="h-1" />
+            <span className="text-[11px] text-muted">{progress(none).approved} / {progress(none).total} approved</span>
+          </Link>
+        )}
+      </div>
+    </section>
+  );
+}
 
 /** Everyone you look after, one row each: what they have open, what's late, what got approved. */
 function Workload({ people, tasks, link }) {
@@ -96,11 +219,12 @@ export default async function TasksPage({ searchParams }) {
   const sp = await searchParams;
   const { view } = sp;
   // Everything this page needs, asked for at the same time
-  const [mine, everything, makers, brands] = await Promise.all([
+  const [mine, everything, makers, brands, campaigns] = await Promise.all([
     listTasks(me, { view: "mine" }),
     head ? listTasks(me, { view: "all" }) : lead ? leadAllTasks(me) : [],
     head || lead ? listMakers(me) : [],
     head || lead ? listBrands() : [],
+    head || lead ? listCampaigns() : [],
   ]);
   const everyone = lead ? makers.filter((p) => [...leadTeam(me), me.id].includes(p.id)) : makers;
 
@@ -122,18 +246,26 @@ export default async function TasksPage({ searchParams }) {
   const team = myTeam(me);
   const teamView = !lead && me.role !== "admin" && headsTeam(me) && team.length > 0;
   const whole = sp.who === "all" || !teamView;
-  const all = whole ? everything : everything.filter((t) => team.includes(t.assignee_id) || t.assigned_by === me.id);
+  const allWork = whole ? everything : everything.filter((t) => team.includes(t.assignee_id) || t.assigned_by === me.id);
+  // One brand open (from its card): its campaigns on top, and a campaign picked narrows the list to its tasks
+  const brandTasks = sp.brand ? allWork.filter((t) => t.brand_id === sp.brand) : [];
+  const openBrand = brandTasks[0]?.brand || brands.find((b) => b.id === sp.brand) || null;
+  const campaignIds = campaigns.filter((c) => c.brand_id === openBrand?.id).map((c) => c.id);
+  const campaign = sp.campaign === "none" || campaignIds.includes(sp.campaign) ? sp.campaign : "";
+  const all = campaign ? allWork.filter((t) => (campaign === "none" ? !t.campaign_id : t.campaign_id === campaign)) : allWork;
   const people = whole ? everyone : everyone.filter((p) => team.includes(p.id) || p.id === me.id);
-  const active = brands.filter((b) => b.stage === "active").map((b) => ({ id: b.id, name: b.name }));
+  const active = brands.filter((b) => b.stage === "active" || b.id === openBrand?.id).map((b) => ({ id: b.id, name: b.name }));
   const myOpen = mine.filter((t) => t.status !== "done").length;
-  const views = [{ id: "list", label: "List" }, { id: "board", label: "Board" }, { id: "team", label: "Team" }, ...(mine.length ? [{ id: "mine", label: "Assigned to me", count: myOpen, alert: myOpen > 0 }] : [])];
+  const views = [{ id: "brands", label: "Brands" }, { id: "list", label: "List" }, { id: "board", label: "Board" }, { id: "team", label: "Team" }, ...(mine.length ? [{ id: "mine", label: "Assigned to me", count: myOpen, alert: myOpen > 0 }] : [])];
   // Tasks given to a manager / CBO / team lead themselves: called out so they aren't missed
   const myTodo = mine.filter((t) => OPEN_TASK.includes(t.status));
   const myLate = myTodo.filter(overdue).length;
-  const current = views.find((t) => t.id === view)?.id || "list";
+  // Start on the brand cards; a brand opened from its card shows its list
+  const current = views.find((t) => t.id === view)?.id || (openBrand ? "list" : "brands");
   const keep = {
-    ...(current !== "list" && { view: current }),
+    ...(current !== "brands" && !(current === "list" && openBrand) && { view: current }),
     ...(sp.who === "all" && { who: "all" }),
+    ...(campaign && { campaign }),
   };
   const f = filterTasks({ all, sp, me, active, lead });
   const href = (o) => filterHref("/tasks", f, sp, keep, o);
@@ -151,11 +283,11 @@ export default async function TasksPage({ searchParams }) {
                 label: v.label,
                 count: v.count,
                 alert: v.alert,
-                href: href({ view: v.id === "list" ? "" : v.id }),
+                href: href({ view: v.id === "brands" ? "" : v.id, ...(v.id === "brands" && { brand: "", campaign: "" }) }),
                 on: current === v.id,
               }))}
             />
-            {head && <QuickAssign brands={active} people={everyone} defaultBrand={f.brand} label="New task" />}
+            {head && <QuickAssign key={`${f.brand}-${campaign}`} brands={active} people={everyone} defaultBrand={f.brand} campaigns={campaigns} defaultCampaign={campaign === "none" ? "" : campaign} label="New task" />}
           </>
         }
       />
@@ -180,6 +312,24 @@ export default async function TasksPage({ searchParams }) {
           </span>
         </Link>
       )}
+
+      {current === "brands" && (
+        <div className="rise">
+          {teamView && (
+            <div className="mb-5">
+              <FilterPills
+                items={[
+                  { label: "My team", href: href({ who: "" }), on: !whole },
+                  { label: "Everyone", href: href({ who: "all" }), on: whole },
+                ]}
+              />
+            </div>
+          )}
+          <BrandCards tasks={allWork} campaigns={campaigns} link={(id) => `/tasks?${new URLSearchParams({ brand: id, ...(sp.who === "all" ? { who: "all" } : {}) })}`} />
+        </div>
+      )}
+
+      {showFilters && openBrand && current === "list" && <CampaignBar brand={openBrand} campaigns={campaigns} tasks={brandTasks} picked={campaign} href={href} canEdit={head} />}
 
       {showFilters && (
         <TaskDesk

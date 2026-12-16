@@ -5,6 +5,7 @@ import { pushTo } from "@/lib/push";
 import { addEvents } from "@/lib/leads";
 import { headIdsOf, isOperationsGroup, ownHeadIds, runnersOf, teamLeadIdsOf } from "@/lib/groups";
 import { leadName, leadProblem, normalizeLead } from "@/lib/leadShare";
+import { mediaLinks } from "@/lib/media";
 
 // Direct messages inside the team. Who can talk to whom:
 //   • a person ↔ the manager of any group they are in (or its CBO when it has no manager)
@@ -100,8 +101,7 @@ export async function loadConversation(meId, otherId, limit = 400) {
   const paths = messages.flatMap((m) => (m.attachments || []).map((a) => a.path)).filter(Boolean);
   let signed = {};
   if (paths.length) {
-    const { data: urls } = await db().storage.from(BUCKET).createSignedUrls(paths, 3600);
-    signed = Object.fromEntries((urls || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    signed = mediaLinks(paths);
   }
   for (const m of messages) m.attachments = (m.attachments || []).map((a) => ({ ...a, href: signed[a.path] || "" }));
   return messages;

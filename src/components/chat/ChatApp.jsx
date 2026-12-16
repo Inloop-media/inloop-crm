@@ -154,14 +154,16 @@ export default function ChatApp({ me, initialSide, initialChannel, startOnList =
   // Live
   useEffect(() => {
     const sb = createClient();
+    let live = false;
     const ch = sb.channel(`chat-${me.id}`);
     ch.on("broadcast", { event: "msg" }, ({ payload }) => {
       refreshSide();
       if (payload?.c && payload.c === activeRef.current) refreshChannel();
       if (payload?.t && payload.t === threadRef.current) refreshThread();
-    }).subscribe();
+    }).subscribe((status) => (live = status === "SUBSCRIBED"));
+    // Safety net only: while the live channel is up, new messages arrive through it
     const poll = setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden || live) return;
       refreshSide();
       refreshChannel();
       refreshThread();

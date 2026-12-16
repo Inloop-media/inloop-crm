@@ -3,7 +3,8 @@ import TaskView from "@/components/TaskView";
 import { requireMember } from "@/lib/auth";
 import { canEditFeedback, getTask, listMakers, productionPeople } from "@/lib/tasks";
 import { asksOf, askTargets } from "@/lib/updateAsks";
-import { canAskUpdate, canAssignTasks } from "@/lib/permissions";
+import { canAskUpdate, canAssignTasks, canReopenTask } from "@/lib/permissions";
+import { listCampaigns } from "@/lib/campaigns";
 
 export async function generateMetadata({ params }) {
   const { id } = await params;
@@ -19,7 +20,8 @@ export default async function TaskPage({ params }) {
   if (!task) notFound();
   const head = canAssignTasks(me);
   const mine = task.assignee_id === me.id;
-  const [people, crew] = await Promise.all([head ? listMakers(me) : [], head && !["shoot", "posting"].includes(task.kind) ? productionPeople() : []]);
+  const [people, crew, allCampaigns] = await Promise.all([head ? listMakers(me) : [], head && !["shoot", "posting"].includes(task.kind) ? productionPeople() : [], listCampaigns()]);
+  const campaigns = allCampaigns.filter((c) => c.brand_id === task.brand_id);
   // Ananya-style team lead: their check comes first
   const leadCheck = Boolean(task.with_lead && (task.lead_ids || []).includes(me.id));
   const asker = canAskUpdate(me);
@@ -34,5 +36,5 @@ export default async function TaskPage({ params }) {
     list: asker ? asks : [],
     mine: task.status === "done" ? null : asks.find((a) => a.to === me.id && !a.reply) || null,
   };
-  return <TaskView task={task} head={head} mine={mine} leadCheck={leadCheck} ask={ask} admin={me.role === "admin"} people={people} editFeedback={canEditFeedback(me, task)} crew={crew} />;
+  return <TaskView task={task} head={head} mine={mine} leadCheck={leadCheck} ask={ask} admin={me.role === "admin"} people={people} editFeedback={canEditFeedback(me, task)} crew={crew} canReopen={canReopenTask(me, task)} campaigns={campaigns} />;
 }

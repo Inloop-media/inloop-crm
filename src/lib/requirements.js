@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { db } from "@/lib/supabase/server";
 import { pushTo } from "@/lib/push";
 import { dmContacts } from "@/lib/dm";
+import { mediaLinks } from "@/lib/media";
 
 // Requirements: someone asks their team lead (or their manager / CBO, e.g. when the team lead is off) for
 // something and both sides track it. The receiver can start it, say no, pass it up, or upload the files /
@@ -65,16 +66,12 @@ export async function listRequirements(me, box) {
   return { items: (await signFiles(rows)).map((r) => ({ ...r, unread: isUnread(r, me.id), passed_on: r.to_id !== me.id && forwardersOf(r).includes(me.id) })) };
 }
 
-/** Files delivered on a requirement are private: sign them for an hour (view + download links). */
+/** Files delivered on a requirement are private: lasting links through /api/media (view + download). */
 async function signFiles(items) {
   const paths = [...new Set(items.flatMap((r) => (r.history || []).flatMap((h) => (h.files || []).map((f) => f.path))).filter(Boolean))];
   if (!paths.length) return items;
-  const [{ data: view }, { data: down }] = await Promise.all([
-    db().storage.from(BUCKET).createSignedUrls(paths, 3600),
-    db().storage.from(BUCKET).createSignedUrls(paths, 3600, { download: true }),
-  ]);
-  const v = Object.fromEntries((view || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
-  const d = Object.fromEntries((down || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+  const v = mediaLinks(paths);
+  const d = Object.fromEntries(paths.map((p) => [p, `${v[p]}&download=1`]));
   return items.map((r) => ({
     ...r,
     history: (r.history || []).map((h) => (h.files ? { ...h, files: h.files.map((f) => ({ ...f, href: v[f.path] || "", download: d[f.path] || "" })) } : h)),
