@@ -85,7 +85,8 @@ export const leadTeam = (me) => [...new Set((me.leadGroups || []).filter((g) => 
 export const canAskUpdate = (me) => isAdmin(me) || isExecHead(me);
 export const canReviewTask = (me, t) => isStaff(me) || t.assigned_by === me.id || isExecHead(me);
 /** Open an approved (done) task again: admin, or the CBO whose teams the person doing it is in. */
-export const canReopenTask = (me, t) => isAdmin(me) || (isOpsHead(me) && !!t.assignee_id && (myTeam(me).includes(t.assignee_id) || t.assignee_id === me.id));
+// Admin, or a CBO for their own team — not the sales CBO (they run leads, not the work)
+export const canReopenTask = (me, t) => isAdmin(me) || (isOpsHead(me) && !isSalesHead(me) && !!t.assignee_id && (myTeam(me).includes(t.assignee_id) || t.assignee_id === me.id));
 
 // Content calendar: the strategists build it, heads / staff can too; the monthly plan is the heads' call
 /** The Social Media Management team: posts the client-approved content. */
