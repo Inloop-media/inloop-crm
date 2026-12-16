@@ -4,15 +4,16 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Icon from "@/components/Icon";
 import { SERVICES, STATUS_NAMES } from "@/lib/constants";
 
-export default function LeadsToolbar({ members, showOwner, statuses = STATUS_NAMES }) {
+export default function LeadsToolbar({ members, showOwner, statuses = STATUS_NAMES, showStatus = true }) {
   const router = useRouter();
   const params = useSearchParams();
-  const view = params.get("view") === "list" ? "list" : "board";
 
   const go = (key, value) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
+    // An exact status replaces the stage chip
+    if (key === "status") next.delete("stage");
     router.push(`/leads?${next.toString()}`);
   };
 
@@ -49,7 +50,7 @@ export default function LeadsToolbar({ members, showOwner, statuses = STATUS_NAM
         ))}
       </select>
 
-      {view === "list" && (
+      {showStatus && (
         <select value={params.get("status") || ""} onChange={(e) => go("status", e.target.value)} className="field w-auto rounded-full border-transparent py-2.5 shadow-[var(--card-shadow)]">
           <option value="">All statuses</option>
           {statuses.map((s) => (

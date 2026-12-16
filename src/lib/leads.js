@@ -13,7 +13,7 @@ const scopeLeads = (query, me, column = "assigned_to") =>
   isSalesHead(me) ? query.or(`${column}.in.(${ownerIds(me).join(",")}),${column}.is.null`) : query.in(column, ownerIds(me));
 
 const CARD_FIELDS =
-  "id, code, lead_no, first_name, last_name, email, phone, brand, service, budget, location, status, assigned_to, assigned_at, created_at, updated_at";
+  "id, code, lead_no, first_name, last_name, email, phone, brand, service, budget, location, status, assigned_to, assigned_at, created_at, updated_at, follow_up_at, follow_up_note";
 
 // PostgREST filter syntax uses , ( ) — strip them (and wildcards) from search text
 const clean = (q) => String(q || "").replace(/[%*,()\\:]/g, " ").trim().slice(0, 80);
@@ -138,7 +138,7 @@ export async function listMeetings(me, { leadId, from, to } = {}) {
 export async function dashboardData(me) {
   let query = db()
     .from("leads")
-    .select("id, code, first_name, last_name, brand, service, source, status, assigned_to, budget, created_at, updated_at")
+    .select("id, code, first_name, last_name, brand, service, source, status, assigned_to, budget, created_at, updated_at, follow_up_at")
     .order("created_at", { ascending: false })
     .limit(5000);
   if (!canSeeAllLeads(me)) query = scopeLeads(query, me);

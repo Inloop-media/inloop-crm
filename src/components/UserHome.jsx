@@ -86,9 +86,9 @@ export default function UserHome({ me, data, tasks = [], followUps = [], side = 
       { label: "Waiting on others", value: waiting.length, href: "/tasks" },
     ],
     sales: [
-      { label: "Follow up", value: followUps.length + stale.length, tone: "amber", href: "/leads?view=list" },
+      { label: "Follow up", value: followUps.length + stale.length, tone: "amber", href: "/leads?follow=late" },
       { label: "Open leads", value: openLeads.length, href: "/leads" },
-      { label: "New this week", value: newWeek.length, href: "/leads?view=list" },
+      { label: "New this week", value: newWeek.length, href: "/leads?stage=new" },
     ],
     briefs: [
       { label: "Open briefs", value: pool.length, tone: "amber", href: "/briefs" },
@@ -98,20 +98,31 @@ export default function UserHome({ me, data, tasks = [], followUps = [], side = 
   }[main];
 
   const pipeline = doesSales && (
-    <Block key="pipe" title="My pipeline" action={<SeeAll href="/leads">Board</SeeAll>}>
-      <ul className="mt-1">
+    <Block key="pipe" title="My pipeline" action={<SeeAll href="/leads">All leads</SeeAll>}>
+      {/* Compact: one small tile per stage */}
+      <div className="mt-2 grid grid-cols-3 gap-1.5">
         {STAGES.map(([label, st]) => {
           const n = openLeads.filter((l) => st.includes(l.status)).length;
           return (
-            <li key={label} className="border-b border-line last:border-0">
-              <Link href={`/leads?view=list&status=${encodeURIComponent(st[0])}`} className="group flex items-center justify-between py-2.5 text-[13px]">
-                <span className="group-hover:text-brand">{label}</span>
-                <span className={`tabular-nums ${n ? "text-ink" : "text-faint"}`}>{n}</span>
-              </Link>
-            </li>
+            <Link key={label} href={`/leads?status=${encodeURIComponent(st[0])}`} className="group rounded-lg bg-panel-2 px-2 py-1.5 text-center hover:bg-panel-2/70">
+              <span className={`block text-[16px] font-medium leading-tight tabular-nums ${n ? "text-ink" : "text-faint"}`}>{n}</span>
+              <span className="block truncate text-[10.5px] text-muted group-hover:text-brand">{label}</span>
+            </Link>
           );
         })}
-      </ul>
+      </div>
+      {/* Follow-ups: straight to the leads that need a call */}
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {[
+          ["Overdue", "late", openLeads.filter((l) => l.follow_up_at && new Date(l.follow_up_at).getTime() < now).length, "text-rose-500"],
+          ["Today", "today", followUps.filter((l) => new Date(l.follow_up_at).getTime() >= now).length, "text-amber-600 dark:text-amber-400"],
+          ["Not set", "none", openLeads.filter((l) => !l.follow_up_at).length, ""],
+        ].map(([label, id, n, tone]) => (
+          <Link key={id} href={`/leads?follow=${id}`} className={`rounded-full border border-line px-2.5 py-1 text-[11.5px] hover:border-line-strong ${n ? tone : "text-muted"}`}>
+            {label} <span className="tabular-nums opacity-70">{n}</span>
+          </Link>
+        ))}
+      </div>
     </Block>
   );
   const briefsCard = doesBriefs && (

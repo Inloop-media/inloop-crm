@@ -165,18 +165,31 @@ export default function AdminHome({ me, data, brands = [], tasks = [], actions, 
             {side}
             <ClientCalls upcoming={upcoming} now={now} />
             <Block title={salesOnly ? "Your team's leads" : "Leads"} action={<SeeAll href="/leads">Pipeline</SeeAll>}>
-              <dl className="mt-2 grid grid-cols-3 gap-2 text-center">
+              <dl className="mt-2 grid grid-cols-3 gap-1.5 text-center">
                 {[
-                  ["Open", open.length],
-                  ["This week", newWeek.length],
-                  ["Won this month", wonMonth.length],
-                ].map(([l, v]) => (
-                  <div key={l} className="rounded-xl bg-panel-2 px-2 py-2.5">
-                    <dd className="text-[20px] font-medium tabular-nums">{v}</dd>
-                    <dt className="text-[11px] text-muted">{l}</dt>
-                  </div>
+                  ["Open", open.length, "/leads"],
+                  ["This week", newWeek.length, "/leads?stage=new"],
+                  ["Won this month", wonMonth.length, "/leads?stage=won"],
+                ].map(([l, v, h]) => (
+                  <Link key={l} href={h} className="rounded-lg bg-panel-2 px-2 py-1.5 hover:bg-panel-2/70">
+                    <dd className="text-[16px] font-medium leading-tight tabular-nums">{v}</dd>
+                    <dt className="truncate text-[10.5px] text-muted">{l}</dt>
+                  </Link>
                 ))}
               </dl>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {[
+                  ["Follow-ups overdue", "late", open.filter((l) => l.follow_up_at && new Date(l.follow_up_at).getTime() < now).length, "text-rose-500"],
+                  ["No follow-up set", "none", open.filter((l) => !l.follow_up_at).length, ""],
+                ].map(([label, id, n, tone]) => (
+                  <Link key={id} href={`/leads?follow=${id}`} className={`rounded-full border border-line px-2.5 py-1 text-[11.5px] hover:border-line-strong ${n ? tone : "text-muted"}`}>
+                    {label} <span className="tabular-nums opacity-70">{n}</span>
+                  </Link>
+                ))}
+                <Link href="/leads?view=team" className="rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:border-line-strong">
+                  Team numbers →
+                </Link>
+              </div>
               {stale.length > 0 && !salesOnly && (
                 <Link href="/leads?view=list" className="mt-3 block text-[12px] text-amber-500 hover:underline">
                   {stale.length} open lead{stale.length > 1 ? "s have" : " has"} had no update for 5+ days
