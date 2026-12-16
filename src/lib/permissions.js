@@ -24,6 +24,8 @@ export const canSeeLeads = (me) => isStaff(me) || isSales(me) || isSalesHead(me)
 export const canAssign = (me) => isStaff(me) || isSalesHead(me);
 /** Leads are added by hand only by admin / ops and the sales head; executives share theirs in the group chat. */
 export const canCreateLead = (me) => isStaff(me) || isSalesHead(me);
+/** Adding a lead by hand: also sales executives (their own leads go to them; the sales head is told). */
+export const canAddLead = (me) => canCreateLead(me) || isSales(me);
 /** Bulk upload from a sheet: admin / ops, the sales head, and sales executives (theirs come to them). */
 export const canImportLeads = (me) => isStaff(me) || isSalesHead(me) || isSales(me);
 export const canManageTeam = (me) => isAdmin(me);

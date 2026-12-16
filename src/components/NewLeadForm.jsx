@@ -99,6 +99,7 @@ export default function NewLeadForm({ members }) {
               <span className="mb-1.5 block text-[12px] font-medium text-muted">Services interested in</span>
               <ServiceChips name="service" value={f.service} onChange={(service) => setF((v) => ({ ...v, service }))} />
             </div>
+            {members.length > 0 && (
             <Field id="assigned_to" label="Assign to">
               <select id="assigned_to" name="assigned_to" className="field" value={f.assigned_to} onChange={set("assigned_to")}>
                 <option value="">Unassigned</option>
@@ -109,6 +110,7 @@ export default function NewLeadForm({ members }) {
                 ))}
               </select>
             </Field>
+            )}
             <div className="sm:col-span-2">
               <span className="mb-1.5 block text-[12px] font-medium text-muted">Estimated budget</span>
               <input type="hidden" name="budget" value={f.budget} />

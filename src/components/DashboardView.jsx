@@ -5,7 +5,7 @@ import Icon from "@/components/Icon";
 import StatusBadge from "@/components/StatusBadge";
 import { describe } from "@/components/Timeline";
 import { Avatar, CornerLink, Empty, Panel, StatStrip } from "@/components/ui";
-import { canCreateLead, canSeeAllLeads, canSeeLeads, isAdmin, isStrategist } from "@/lib/permissions";
+import { canAddLead, canCreateLead, canSeeAllLeads, canSeeLeads, isAdmin, isStrategist } from "@/lib/permissions";
 import { CLOSED_STATUSES, MEETING_KINDS, PROPOSAL_STAGES, STATUSES } from "@/lib/constants";
 import { ago, dayKey, fullName } from "@/lib/format";
 
@@ -408,7 +408,7 @@ export default function DashboardView({ me, data, clientLogins, taskWork }) {
           title="Needs your attention"
           sub={waiting ? `${waiting} thing${waiting === 1 ? "" : "s"}, most urgent first` : "Nothing waiting"}
           action={
-            canCreateLead(me) ? (
+            canAddLead(me) ? (
               <CornerLink href="/leads/new" icon="plus" label="New lead" />
             ) : strategist ? (
               <CornerLink href="/briefs" label="Briefs" />

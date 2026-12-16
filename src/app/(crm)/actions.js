@@ -5,13 +5,14 @@ import { pingLive } from "@/lib/live";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { getCurrentMember, requireMember } from "@/lib/auth";
-import { teamLeadIdsOf } from "@/lib/groups";
+import { runnersOf, teamLeadIdsOf } from "@/lib/groups";
 import { db } from "@/lib/supabase/server";
 import { addEvents, listLeads } from "@/lib/leads";
 import {
   canAssign,
   canBookDiscovery,
   canBookProposal,
+  canAddLead,
   canCreateLead,
   canEditGroup,
   canMakeGroups,
@@ -255,7 +256,9 @@ export async function setFeedbackStatus(id, status) {
 /** Add a lead by hand (calls, referrals, events…). */
 export async function createLead(_prev, formData) {
   const me = await requireMember();
-  if (!canCreateLead(me)) return { error: "Only admins and the sales head can add leads. Share it in your group chat instead." };
+  if (!canAddLead(me)) return { error: "Only the sales team, the sales head and admin can add leads." };
+  // A sales executive's own lead is theirs; the sales head and admin pick who gets it
+  const exec = !canCreateLead(me);
 
   const row = {
     first_name: str(formData.get("first_name"), 100),
@@ -271,7 +274,7 @@ export async function createLead(_prev, formData) {
   };
   if (!row.first_name || !(row.phone || row.email)) return { error: "Add at least a first name and a phone number or email." };
 
-  const assignee = str(formData.get("assigned_to"), 40);
+  const assignee = exec ? me.id : str(formData.get("assigned_to"), 40);
   if (assignee) {
     if (!(await assigneeName(assignee))) return { error: "Leads can only go to active members of a sales group." };
     if (!isStaffMember(me) && assignee !== me.id && !salesTeam(me).includes(assignee)) return { error: "You can only give leads to people in your team." };
@@ -283,6 +286,13 @@ export async function createLead(_prev, formData) {
   if (error) return { error: error.message };
   await addEvents(data.id, me.id, [{ type: "created", data: { source: row.source } }]);
   if (row.assigned_to && row.assigned_to !== me.id) after(() => pushNewLead([row.assigned_to], { ...row, ...data }, "New lead assigned to you"));
+  // The sales head hears when an executive adds one
+  if (exec)
+    after(async () => {
+      const { data: groups } = await db().from("groups").select("*").eq("kind", "sales");
+      const heads = [...new Set((groups || []).flatMap(runnersOf))].filter((id) => id !== me.id);
+      if (heads.length) await pushTo(heads, { title: `📥 ${me.name} added a lead`, body: row.brand || fullName(row) || "Open it in Leads", url: `/leads/${data.id}`, tag: `lead-add-${data.id}` });
+    });
   revalidatePath("/leads");
   pingLive("leads");
   redirect(`/leads/${data.id}`);

@@ -9,7 +9,7 @@ import { FilterPills, PageTop } from "@/components/Desk";
 import { requireMember } from "@/lib/auth";
 import { listLeads, listMembers } from "@/lib/leads";
 import { CLOSED_STATUSES, EXEC_VISIBLE_STATUSES, STATUS_NAMES } from "@/lib/constants";
-import { canCreateLead, canImportLeads, canSeeAllLeads, canSeeLeads, isSalesHead, salesTeam, statusOptions } from "@/lib/permissions";
+import { canAddLead, canCreateLead, canImportLeads, canSeeAllLeads, canSeeLeads, isSalesHead, salesTeam, statusOptions } from "@/lib/permissions";
 
 export const metadata = { title: "Leads" };
 const nowMs = () => Date.now();
@@ -54,7 +54,7 @@ export default async function LeadsPage({ searchParams }) {
                 <Icon name="upload" size={13} /> Upload sheet
               </Link>
             )}
-            {canCreateLead(me) && (
+            {canAddLead(me) && (
               <Link href="/leads/new" className="btn-primary btn-sm">
                 <Icon name="plus" size={13} /> New lead
               </Link>

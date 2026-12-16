@@ -22,6 +22,7 @@ import { listFeeds } from "@/lib/leads";
 import {
   canAssign,
   canAssignTasks,
+  canAddLead,
   canCreateLead,
   canSeeAssets,
   canSeeLibrary,
@@ -110,7 +111,7 @@ export default async function CrmLayout({ children }) {
   if (canSeeLeads(me)) sales.push({ href: "/leads", label: "Leads", icon: "leads", badge: leadCount });
   if (canSeeAssets(me)) sales.push({ href: "/assets", label: "Inloop Assets", icon: "brief" });
   if (canSeeBriefs(me)) sales.push({ href: "/briefs", label: "Proposals", icon: "brief", badge: briefCount });
-  if (canCreateLead(me)) sales.push({ href: "/leads/new", label: "New lead", icon: "plus" });
+  if (canAddLead(me)) sales.push({ href: "/leads/new", label: "New lead", icon: "plus" });
   const clients = [];
   if (canSeeBrands(me)) {
     clients.push({ href: "/brands", label: "Brands", icon: "brand" });
