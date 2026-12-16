@@ -8,7 +8,7 @@ import { StatCard } from "@/components/ui";
 import { FilterPills, PageTop } from "@/components/Desk";
 import { requireMember } from "@/lib/auth";
 import { listLeads, listMembers } from "@/lib/leads";
-import { CLOSED_STATUSES, EXEC_VISIBLE_STATUSES, STATUS_NAMES } from "@/lib/constants";
+import { CLOSED_STATUSES, STATUS_NAMES } from "@/lib/constants";
 import { canAddLead, canCreateLead, canImportLeads, canSeeAllLeads, canSeeLeads, isSalesHead, salesTeam, statusOptions } from "@/lib/permissions";
 
 export const metadata = { title: "Leads" };
@@ -70,10 +70,10 @@ export default async function LeadsPage({ searchParams }) {
       </div>
       <div className="rise mb-4 mt-4">
         <Suspense>
-          <LeadsToolbar members={members.filter((m) => m.active && m.groups.some((g) => g.kind === "sales") && (all || salesTeam(me).includes(m.id)))} showOwner={all || isSalesHead(me)} statuses={all || isSalesHead(me) ? STATUS_NAMES : EXEC_VISIBLE_STATUSES} />
+          <LeadsToolbar members={members.filter((m) => m.active && m.groups.some((g) => g.kind === "sales") && (all || salesTeam(me).includes(m.id)))} showOwner={all || isSalesHead(me)} statuses={STATUS_NAMES} />
         </Suspense>
       </div>
-      {isList ? <LeadList leads={leads} owners={owners} /> : <Board leads={leads} owners={owners} allowed={statusOptions(me)} columns={all || isSalesHead(me) ? undefined : EXEC_VISIBLE_STATUSES} />}
+      {isList ? <LeadList leads={leads} owners={owners} /> : <Board leads={leads} owners={owners} allowed={statusOptions(me)} />}
     </div>
   );
 }

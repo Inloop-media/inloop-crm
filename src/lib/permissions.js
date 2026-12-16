@@ -34,8 +34,9 @@ export const canEditGroup = (me, g) => isAdmin(me) || (isOpsHead(me) && !!g && g
 export const canMakeGroups = (me) => isAdmin(me) || isOpsHead(me);
 
 // Sales executives move a lead only within New Lead … Discovery Call; the rest is for admin / ops
-export const statusOptions = (me) => (isStaff(me) || isSalesHead(me) ? STATUS_NAMES : EXEC_STATUSES);
-export const canSetStatus = (me, from, to) => isStaff(me) || isSalesHead(me) || (EXEC_STATUSES.includes(from) && EXEC_STATUSES.includes(to));
+// Sales executives run their own leads end to end now (proposal, Won, Lost) — like the sales head
+export const statusOptions = (me) => (isStaff(me) || isSalesHead(me) || isSales(me) ? STATUS_NAMES : EXEC_STATUSES);
+export const canSetStatus = (me, from, to) => isStaff(me) || isSalesHead(me) || isSales(me) || (EXEC_STATUSES.includes(from) && EXEC_STATUSES.includes(to));
 
 // Meetings: the executive books the discovery call and then the proposal meeting on their own lead.
 // Once the proposal meeting is booked their part is done — the proposal work itself stays hidden.
@@ -50,7 +51,7 @@ export const canSeeProposal = (me, p) => isStaff(me) || (isStrategist(me) && (!p
 export const canWorkOnProposal = (me, p) => isStaff(me) || (isStrategist(me) && p.strategist_id === me.id);
 export const canEnterCommercials = (me) => isStaff(me);
 /** What the client needs (Social media, Website, Performance…): the sales head (Arushi) and admin. */
-export const canSetNeeds = (me) => isAdmin(me) || isSalesHead(me);
+export const canSetNeeds = (me) => isAdmin(me) || isSalesHead(me) || isSales(me);
 
 // Phase 2 — brands and tasks
 export const isExecHead = (me) => inGroupKind(me, "execution") || !!me.opsHead;
