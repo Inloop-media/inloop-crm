@@ -20,6 +20,7 @@ import LeadInfoField from "@/components/LeadInfoField";
 import { LEAD_SOURCES } from "@/lib/leadShare";
 import { requireMember } from "@/lib/auth";
 import LeadEmail from "@/components/LeadEmail";
+import { readThread } from "@/lib/gmail";
 import { getLead, listAssignees, listGuests, listMembers, openLeadCounts } from "@/lib/leads";
 import {
   canSeeAllLeads,
@@ -103,6 +104,24 @@ export default async function LeadPage({ params }) {
   const approved = lead.proposal?.stage === "done";
   const editInfo = canEditLeadInfo(me);
   const extra = Array.isArray(lead.extra_contacts) ? lead.extra_contacts : [];
+  // Emails sent from the CRM, one per Gmail thread, with the client's replies read from the sender's mailbox
+  const sentMails = lead.events.filter((e) => e.type === "email_sent" && e.data?.thread_id).reverse();
+  const threadIds = [...new Set(sentMails.map((e) => e.data.thread_id))].reverse().slice(0, 8);
+  const threads = await Promise.all(
+    threadIds.map(async (tid) => {
+      const head = sentMails.find((e) => e.data.thread_id === tid);
+      const messages = head.actor_id ? await readThread(head.actor_id, tid, head.data.from).catch(() => null) : null;
+      return {
+        id: tid,
+        owner: head.actor_id,
+        ownerName: head.actor?.name || "",
+        subject: head.data.subject,
+        to: head.data.to || [],
+        sent: sentMails.filter((e) => e.data.thread_id === tid).map((e) => ({ id: e.id, at: e.created_at, by: e.actor?.name || "", text: e.data.body, files: e.data.files || [], cc: e.data.cc || [] })),
+        messages,
+      };
+    })
+  );
   const clientEmails = [...new Set([lead.email, ...extra.filter((c) => c.type === "email").map((c) => c.value)].map((e) => String(e || "").toLowerCase()).filter((e) => /^\S+@\S+\.\S+$/.test(e)))];
 
   return (
@@ -270,7 +289,8 @@ export default async function LeadPage({ params }) {
               connected={Boolean(me.gmail_connected_at)}
               from={me.gmail_address || me.email}
               firstName={lead.first_name || ""}
-              sent={lead.events.filter((e) => e.type === "email_sent")}
+              threads={threads}
+              meId={me.id}
             />
           </Section>
 

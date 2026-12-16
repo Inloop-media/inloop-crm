@@ -9,7 +9,7 @@ const MAX = 4 * 1024 * 1024;
 const kb = (n) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const when = (d) => new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
-export default function LeadEmail({ leadId, emails, connected, from, sent = [], firstName = "" }) {
+export default function LeadEmail({ leadId, emails, connected, from, threads = [], meId, firstName = "" }) {
   const router = useRouter();
   const fileRef = useRef(null);
   const blank = { to: emails[0] || "", cc: "", subject: "", body: firstName ? `Hi ${firstName},\n\n` : "" };
@@ -19,7 +19,6 @@ export default function LeadEmail({ leadId, emails, connected, from, sent = [], 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   const [showCc, setShowCc] = useState(false);
-  const [seen, setSeen] = useState(null);
   const set = (k) => (e) => setF((v) => ({ ...v, [k]: e.target.value }));
   const size = files.reduce((n, x) => n + x.size, 0);
 
@@ -130,31 +129,124 @@ export default function LeadEmail({ leadId, emails, connected, from, sent = [], 
         </form>
       )}
 
-      {sent.length > 0 && (
-        <ul className="flex flex-col divide-y divide-line rounded-2xl border border-line">
-          {sent.map((e) => (
-            <li key={e.id} className="px-4 py-3">
-              <button type="button" onClick={() => setSeen(seen === e.id ? null : e.id)} className="flex w-full items-start gap-3 text-left">
-                <Icon name="mail" size={14} className="mt-0.5 shrink-0 text-muted" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{e.data?.subject}</span>
-                  <span className="block truncate text-xs text-muted">
-                    {e.actor?.name?.split(" ")[0] || "Someone"} → {(e.data?.to || []).join(", ")}
-                    {e.data?.files?.length ? ` · 📎 ${e.data.files.length}` : ""}
-                  </span>
-                </span>
-                <span className="shrink-0 text-xs text-muted">{when(e.created_at)}</span>
-              </button>
-              {seen === e.id && (
-                <div className="mt-3 rounded-xl bg-panel-2 p-3 text-sm">
-                  {e.data?.cc?.length > 0 && <p className="mb-2 text-xs text-muted">Cc: {e.data.cc.join(", ")}</p>}
-                  <p className="whitespace-pre-wrap leading-relaxed">{e.data?.body}</p>
-                  {e.data?.files?.length > 0 && <p className="mt-2 text-xs text-muted">Attached: {e.data.files.join(", ")}</p>}
+      {threads.map((t) => (
+        <Thread key={t.id} t={t} leadId={leadId} canReply={t.owner === meId} />
+      ))}
+    </div>
+  );
+}
+
+/** One email conversation: what we sent and what the client wrote back, oldest first, with a reply box. */
+function Thread({ t, leadId, canReply }) {
+  const router = useRouter();
+  const fileRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [files, setFiles] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  // From Gmail when it can be read; else what the CRM kept of what was sent
+  const list = t.messages || t.sent.map((m) => ({ id: m.id, from: m.by, mine: true, at: m.at, text: m.text, files: m.files }));
+  const replies = (t.messages || []).filter((m) => !m.mine).length;
+  const last = list.at(-1);
+  const lastClient = [...(t.messages || [])].reverse().find((m) => !m.mine);
+  const size = files.reduce((n, x) => n + x.size, 0);
+  const [expanded, setExpanded] = useState(replies > 0 && !last?.mine);
+
+  const reply = async () => {
+    if (size > MAX) return setMsg({ error: "Files together can be up to 4 MB." });
+    setBusy(true);
+    setMsg(null);
+    const body = new FormData();
+    body.set("to", lastClient?.email || t.to.join(", "));
+    body.set("subject", t.subject || "");
+    body.set("body", text);
+    body.set("thread_id", t.id);
+    files.forEach((x) => body.append("files", x));
+    const r = await fetch(`/api/leads/${leadId}/email`, { method: "POST", body })
+      .then((res) => res.json())
+      .catch(() => ({ ok: false, error: "Couldn't reach the CRM — check your internet." }));
+    setBusy(false);
+    if (!r.ok) return setMsg(r);
+    setText("");
+    setFiles([]);
+    setOpen(false);
+    router.refresh();
+  };
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-line">
+      <button type="button" onClick={() => setExpanded((v) => !v)} className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-panel-2">
+        <Icon name="mail" size={14} className="mt-0.5 shrink-0 text-muted" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className="truncate text-sm font-medium">{t.subject}</span>
+            {replies > 0 && (
+              <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] ${last && !last.mine ? "bg-brand/15 text-brand" : "bg-panel-2 text-muted"}`}>
+                {last && !last.mine ? "↩ New reply" : `${replies} repl${replies === 1 ? "y" : "ies"}`}
+              </span>
+            )}
+          </span>
+          <span className="block truncate text-xs text-muted">
+            {t.ownerName.split(" ")[0]} → {t.to.join(", ")} · {list.length} mail{list.length === 1 ? "" : "s"}
+          </span>
+        </span>
+        <span className="shrink-0 text-xs text-muted">{last ? when(last.at) : ""}</span>
+      </button>
+      {expanded && (
+        <div className="flex flex-col gap-2 border-t border-line bg-panel-2/40 p-3">
+          {!t.messages && <p className="px-1 text-[11px] text-muted">Replies show once {t.ownerName.split(" ")[0] || "the sender"} connects Gmail again (with reading).</p>}
+          {list.map((m) => (
+            <div key={m.id} className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm ${m.mine ? "self-end bg-brand/[0.08]" : "self-start border border-line bg-panel"}`}>
+              <p className="mb-1 text-[11px] text-muted">
+                {m.mine ? "You" : m.from} · {when(m.at)}
+              </p>
+              <p className="whitespace-pre-wrap leading-relaxed">{m.text}</p>
+              {m.files?.length > 0 && <p className="mt-1.5 text-[11px] text-muted">📎 {m.files.join(", ")}</p>}
+            </div>
+          ))}
+          {canReply && t.messages && !open && (
+            <button onClick={() => setOpen(true)} className="btn-ghost btn-sm self-start">
+              <Icon name="back" size={13} /> Reply
+            </button>
+          )}
+          {!canReply && <p className="px-1 text-[11px] text-muted">Only {t.ownerName.split(" ")[0]} can reply — it&apos;s in their Gmail.</p>}
+          {open && (
+            <div className="flex flex-col gap-2 rounded-2xl border border-line bg-panel p-3">
+              <p className="text-[11px] text-muted">Reply to {lastClient?.email || t.to.join(", ")}</p>
+              <textarea autoFocus className="field min-h-[120px] resize-y leading-relaxed" value={text} onChange={(e) => setText(e.target.value)} maxLength={50000} />
+              {files.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {files.map((x, i) => (
+                    <span key={i} className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs">
+                      <Icon name="paperclip" size={12} /> {x.name} <span className="text-muted">{kb(x.size)}</span>
+                      <button type="button" onClick={() => setFiles((v) => v.filter((_, j) => j !== i))} className="text-muted hover:text-ink" aria-label="Remove">
+                        <Icon name="x" size={12} />
+                      </button>
+                    </span>
+                  ))}
                 </div>
               )}
-            </li>
-          ))}
-        </ul>
+              <input ref={fileRef} type="file" multiple hidden onChange={(e) => (setFiles((v) => [...v, ...e.target.files]), (e.target.value = ""))} />
+              <div className="flex flex-wrap items-center gap-2">
+                <button onClick={reply} className="btn-primary btn-sm" disabled={busy || !text.trim()}>
+                  {busy ? "Sending…" : "Send reply"}
+                </button>
+                <button type="button" onClick={() => fileRef.current?.click()} className="btn-ghost btn-sm">
+                  <Icon name="paperclip" size={13} /> Attach
+                </button>
+                <button type="button" onClick={() => setOpen(false)} className="btn-ghost btn-sm" disabled={busy}>
+                  Cancel
+                </button>
+              </div>
+              {msg?.error && (
+                <p className="text-xs text-rose-500">
+                  {msg.error} {msg.reconnect && <ConnectGmail className="ml-1 underline">Connect Gmail again</ConnectGmail>}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

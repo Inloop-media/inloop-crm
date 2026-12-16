@@ -54,7 +54,7 @@ export async function getLead(me, id) {
   if (!lead || !canSeeLead(me, lead)) return null;
   const { data: events } = await db()
     .from("lead_events")
-    .select("id, type, data, created_at, actor:members(name)")
+    .select("id, type, data, created_at, actor_id, actor:members(name)")
     .eq("lead_id", id)
     .order("created_at", { ascending: false })
     .limit(200);

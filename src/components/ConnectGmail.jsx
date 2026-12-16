@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/browser";
 
-const SCOPES = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.send";
+// Send, plus read — the CRM only opens the threads it started, to show the client's replies on the lead
+const SCOPES = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly";
 
 export default function ConnectGmail({ className = "btn-primary btn-sm", children = "Connect Gmail" }) {
   const [busy, setBusy] = useState(false);
