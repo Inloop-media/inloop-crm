@@ -105,8 +105,10 @@ export default function LeadEmail({ leadId, emails, connected, from, threads = [
             multiple
             hidden
             onChange={(e) => {
-              setFiles((v) => [...v, ...e.target.files]);
+              // Copy the picked files first: clearing the input empties its list
+              const picked = [...e.target.files];
               e.target.value = "";
+              setFiles((v) => [...v, ...picked]);
             }}
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -227,7 +229,11 @@ function Thread({ t, leadId, canReply }) {
                   ))}
                 </div>
               )}
-              <input ref={fileRef} type="file" multiple hidden onChange={(e) => (setFiles((v) => [...v, ...e.target.files]), (e.target.value = ""))} />
+              <input ref={fileRef} type="file" multiple hidden onChange={(e) => {
+                  const picked = [...e.target.files];
+                  e.target.value = "";
+                  setFiles((v) => [...v, ...picked]);
+                }} />
               <div className="flex flex-wrap items-center gap-2">
                 <button onClick={reply} className="btn-primary btn-sm" disabled={busy || !text.trim()}>
                   {busy ? "Sending…" : "Send reply"}
