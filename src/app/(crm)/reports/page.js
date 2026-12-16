@@ -49,7 +49,7 @@ export default async function ReportsPage({ searchParams }) {
   /* ---------- Month ---------- */
   if (isMonth) {
     const month = /^\d{4}-\d{2}$/.test(askedMonth || "") && askedMonth <= today.slice(0, 7) ? askedMonth : today.slice(0, 7);
-    const { days, missingTable } = await getMonth(month);
+    const { days, missingTable, rebuilt } = await getMonth(month);
     const people = monthTotals(days, me);
     const picked = people.find((x) => x.id === person) || people[0];
     const href = (q) => `/reports?${new URLSearchParams(Object.entries({ view: "month", month: month === today.slice(0, 7) ? "" : month, person: picked?.id, ...q }).filter(([, v]) => v))}`;
@@ -58,7 +58,7 @@ export default async function ReportsPage({ searchParams }) {
         <Top
           eyebrow="Monthly report"
           title={monthName(month)}
-          sub={`${plural(days.length, "day")} saved · each day is saved at 8 PM`}
+          sub={`${plural(days.length - rebuilt, "day")} saved · each day is saved at 8 PM${rebuilt ? " · sales days before that are rebuilt from lead history" : ""}`}
           right={
             <>
               {tabs}

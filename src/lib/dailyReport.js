@@ -255,7 +255,6 @@ export async function lockReport(day) {
   const report = await buildReport(day);
   const { error } = await db().from("daily_reports").upsert({ day, data: report }, { onConflict: "day", ignoreDuplicates: true });
   if (error) throw new Error(error.message);
-  const salesData = await loadSales(from, to);
   return { ...report, locked: true, locked_at: new Date().toISOString() };
 }
 
@@ -279,11 +278,75 @@ export function forViewer(report, me) {
   return { ...report, people: report.people.filter((p) => allowed.has(p.id)) };
 }
 
-/** Every saved day of a month (YYYY-MM), oldest first: [{ day, data }]. Days before 8 PM aren't saved yet. */
+/**
+ * Every saved day of a month (YYYY-MM), oldest first: [{ day, data }]. Days before 8 PM aren't saved yet.
+ * Sales people's past days that were never saved are rebuilt from lead history (marked rebuilt: true).
+ */
 export async function getMonth(month) {
   const from = `${month}-01`;
   const next = new Date(Date.parse(`${from}T00:00:00Z`) + 32 * 864e5).toISOString().slice(0, 7);
   const { data, error } = await db().from("daily_reports").select("day, data").gte("day", from).lt("day", `${next}-01`).order("day");
-  if (error) return { missingTable: true, days: [] };
-  return { days: data || [] };
+  const saved = error ? [] : data || [];
+  const rebuilt = await salesHistory(month, new Set(saved.map((d) => d.day)));
+  const days = [...saved, ...rebuilt].sort((a, b) => a.day.localeCompare(b.day));
+  return { days, rebuilt: rebuilt.length, ...(error ? { missingTable: true } : {}) };
+}
+
+// Reports started in Dec 2026; days before that aren't rebuilt (they'd all look like quiet days).
+const HISTORY_FROM = "2026-12-01";
+
+/**
+ * Sales days rebuilt from what the CRM recorded: leads assigned, leads worked on (any update), meetings booked.
+ * Only past working days (not Sundays) that have no saved report. Follow-ups missed can't be known after the
+ * fact, so they're left at 0. Shaped like a saved report so the month view adds it up the same way.
+ */
+async function salesHistory(month, savedDays) {
+  const today = todayIST();
+  const days = [];
+  for (let d = `${month}-01`; d.startsWith(month) && d < today; d = new Date(Date.parse(`${d}T12:00:00Z`) + 864e5).toISOString().slice(0, 10)) {
+    if (d >= HISTORY_FROM && !savedDays.has(d) && new Date(`${d}T12:00:00Z`).getUTCDay() !== 0) days.push(d);
+  }
+  if (!days.length) return [];
+  const [{ data: people }, { data: groups }] = await Promise.all([
+    db().from("members").select("id, name").eq("active", true),
+    db().from("groups").select("*, group_members(member_id)"),
+  ]);
+  const gs = (groups || []).filter((g) => g.kind !== "other");
+  const cbos = new Set(gs.filter(isOperationsGroup).flatMap(ownHeadIds));
+  const sales = gs.filter((g) => g.kind === "sales");
+  const team = (people || []).flatMap((p) => {
+    const g = sales.find((g) => (g.group_members || []).some((m) => m.member_id === p.id));
+    if (!g || cbos.has(p.id)) return [];
+    const role = headIdsOf(g).includes(p.id) ? "Manager" : teamLeadIdsOf(g).includes(p.id) ? "Team lead" : "Member";
+    return [{ id: p.id, name: p.name, role, team: g.name }];
+  });
+  if (!team.length) return [];
+  const scope = {};
+  for (const g of gs) for (const r of runnersOf(g)) (scope[r] ||= new Set([r])) && (g.group_members || []).forEach((m) => scope[r].add(m.member_id));
+
+  const start = new Date(dayStart(days[0])).toISOString();
+  const end = new Date(dayStart(days.at(-1)) + 864e5).toISOString();
+  const { leads, events, meetings } = await loadSales(start, end);
+  const ist = (ts) => todayIST(Date.parse(ts));
+  const ids = (list) => [...new Set(list)].map((id) => ({ id }));
+  return days.map((day) => ({
+    day,
+    rebuilt: true,
+    data: {
+      day,
+      rebuilt: true,
+      scope: Object.fromEntries(Object.entries(scope).map(([k, v]) => [k, [...v]])),
+      people: team.map((p) => ({
+        ...p,
+        counts: {},
+        activity: [],
+        sales: {
+          assigned: ids(leads.filter((l) => l.assigned_to === p.id && l.assigned_at && ist(l.assigned_at) === day).map((l) => l.id)),
+          worked: ids(events.filter((e) => e.actor_id === p.id && ist(e.created_at) === day && leadAction(e) && leadAction(e) !== "Uploaded from a sheet").map((e) => e.lead_id)),
+          booked: meetings.filter((m) => m.organizer_id === p.id && !m.cancelled_at && ist(m.created_at) === day),
+          follow_missed: [],
+        },
+      })),
+    },
+  }));
 }

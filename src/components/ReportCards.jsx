@@ -427,6 +427,7 @@ export function monthTotals(days, me) {
       Object.assign(x, { name: p.name, role: p.role, team: p.team, sales: x.sales || !!p.sales });
       x.days.push({
         day,
+        rebuilt: !!data.rebuilt,
         submitted: p.counts.submitted || 0,
         approved: p.counts.approved || 0,
         late: p.counts.late || 0,
@@ -460,7 +461,7 @@ export function MonthCard({ x, month, dayHref }) {
     <article className="card flex flex-col gap-7 p-6 md:p-8">
       <Hero
         name={x.name}
-        line={`${x.sales ? "Sales" : `${x.role} · ${x.team}`} · ${monthName(month)} · ${plural(n, "day")} saved`}
+        line={`${x.sales ? "Sales" : `${x.role} · ${x.team}`} · ${monthName(month)} · ${plural(n, "day")}${x.days.some((d) => d.rebuilt) ? ", some rebuilt from lead history" : " saved"}`}
         said={
           <Said
             parts={
@@ -507,9 +508,15 @@ export function MonthCard({ x, month, dayHref }) {
               {[...x.days].reverse().map((d) => (
                 <tr key={d.day} className="border-t border-line">
                   <td className="py-2">
-                    <Link href={dayHref(d.day)} className="hover:underline">
-                      {shortDay(d.day)}
-                    </Link>
+                    {d.rebuilt ? (
+                      <span title="Rebuilt from lead history: no saved report for this day">
+                        {shortDay(d.day)} <span className="text-[11px] text-muted">· from history</span>
+                      </span>
+                    ) : (
+                      <Link href={dayHref(d.day)} className="hover:underline">
+                        {shortDay(d.day)}
+                      </Link>
+                    )}
                   </td>
                   {cols.map(([k, , tone]) => (
                     <td key={k} className="px-2 py-2 text-center tabular-nums" style={d[k] ? (k === "late" || k === "missed" ? { color: tone } : undefined) : { opacity: 0.3 }}>
