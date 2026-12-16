@@ -197,7 +197,7 @@ function Thread({ t, leadId, canReply }) {
         <span className="shrink-0 text-xs text-muted">{last ? when(last.at) : ""}</span>
       </button>
       {expanded && (
-        <div className="flex flex-col gap-2 border-t border-line bg-panel-2/40 p-3">
+        <div className="flex flex-col gap-3 border-t border-line bg-panel-2/40 p-3">
           {!t.messages && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-[12px] text-muted">
               {canReply ? (
@@ -210,15 +210,11 @@ function Thread({ t, leadId, canReply }) {
               )}
             </div>
           )}
-          {list.map((m) => (
-            <div key={m.id} className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm ${m.mine ? "self-end bg-brand/[0.08]" : "self-start border border-line bg-panel"}`}>
-              <p className="mb-1 text-[11px] text-muted">
-                {m.mine ? "You" : m.from} · {when(m.at)}
-              </p>
-              <p className="whitespace-pre-wrap leading-relaxed">{m.text}</p>
-              {m.files?.length > 0 && <p className="mt-1.5 text-[11px] text-muted">📎 {m.files.join(", ")}</p>}
-            </div>
-          ))}
+          <div className="overflow-hidden rounded-xl border border-line bg-panel">
+            {list.map((m, i) => (
+              <Mail key={m.id} m={m} sender={t.ownerName} to={t.to} startOpen={i === list.length - 1} />
+            ))}
+          </div>
           {canReply && t.messages && !open && (
             <button onClick={() => setOpen(true)} className="btn-ghost btn-sm self-start">
               <Icon name="back" size={13} /> Reply
@@ -262,6 +258,45 @@ function Thread({ t, leadId, canReply }) {
                   {msg.error} {msg.reconnect && <ConnectGmail className="ml-1 underline">Connect Gmail again</ConnectGmail>}
                 </p>
               )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const initials = (n) => (String(n || "?").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("") || "?").toUpperCase();
+
+/** One email in a conversation, laid out like Gmail: sender, address, date, then the message. Older ones fold to one line. */
+function Mail({ m, sender, to, startOpen }) {
+  const [open, setOpen] = useState(startOpen);
+  const name = m.mine ? m.from && !/@/.test(m.from) ? m.from : sender || "You" : m.from;
+  const snippet = String(m.text || "").replace(/\s+/g, " ").slice(0, 140);
+  return (
+    <div className="border-b border-line last:border-b-0">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-panel-2/60">
+        <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-[12px] font-semibold ${m.mine ? "bg-brand/15 text-brand" : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"}`}>{initials(name)}</span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline gap-2">
+            <span className="truncate text-[13.5px] font-semibold">{name}</span>
+            {open && m.email && <span className="truncate text-[12px] text-muted">&lt;{m.email}&gt;</span>}
+            {!m.mine && <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">Client</span>}
+          </span>
+          <span className="block truncate text-[12px] text-muted">{open ? `to ${m.mine ? to.join(", ") : "you"}` : snippet}</span>
+        </span>
+        <span className="shrink-0 pt-0.5 text-[11.5px] text-muted">{when(m.at)}</span>
+      </button>
+      {open && (
+        <div className="px-4 pb-4 pl-16">
+          <div className="whitespace-pre-wrap text-[14px] leading-relaxed">{m.text}</div>
+          {m.files?.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {m.files.map((n) => (
+                <span key={n} className="flex items-center gap-1.5 rounded-lg border border-line bg-panel-2 px-2.5 py-1.5 text-[12px]">
+                  <Icon name="paperclip" size={12} /> {n}
+                </span>
+              ))}
             </div>
           )}
         </div>

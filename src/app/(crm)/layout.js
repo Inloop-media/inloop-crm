@@ -105,6 +105,7 @@ export default async function CrmLayout({ children }) {
   if (canSeeLibrary(me)) main.push({ href: "/library", label: "Brand library", icon: "board" });
   main.push({ href: "/meetings", label: "Meetings", icon: "video" });
   main.push({ href: "/chat", label: "Chat", icon: "chat", badge: chatCount, tag: "New" });
+  main.push({ href: "/mail", label: "Mail", icon: "mail" });
   main.push({ href: "/requirements", label: "Requirements", icon: "list", badge: reqs.badge });
   main.push({ href: "/announcements", label: "Announcements", icon: "speaker", badge: announcements.length });
   const sales = [];

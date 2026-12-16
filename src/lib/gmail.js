@@ -83,6 +83,14 @@ function bodyOf(part) {
         .replace(/&quot;/g, '"')
     : "";
 }
+/** The HTML version of a message, if it has one (shown in a locked-down frame on the Mail page). */
+function htmlOf(part) {
+  const all = [];
+  const walk = (p) => (p ? (all.push(p), (p.parts || []).forEach(walk)) : null);
+  walk(part);
+  const html = all.find((p) => p.mimeType === "text/html" && p.body?.data);
+  return html ? unb64(html.body.data) : "";
+}
 // The new part of a reply, without the quoted earlier mail underneath
 const fresh = (t) =>
   t
@@ -123,7 +131,65 @@ export async function readThread(memberId, threadId, myAddress) {
       text: fresh(bodyOf(m.payload)) || m.snippet || "",
       files,
       messageId: header(m, "Message-ID"),
+      to: header(m, "To"),
+      cc: header(m, "Cc"),
+      html: htmlOf(m.payload).slice(0, 400000),
       subject: header(m, "Subject"),
     };
   });
+}
+
+async function gmailGet(token, path) {
+  const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }).catch(() => null);
+  if (!res) throw new CalendarError("Couldn't reach Gmail — try again.");
+  if (res.status === 401 || res.status === 403) throw new CalendarError("Connect Gmail again so the CRM can show your inbox.", { reconnect: true });
+  if (!res.ok) throw new CalendarError(`Gmail didn't answer (${res.status}).`);
+  return res.json();
+}
+
+export const MAIL_BOXES = [
+  { id: "inbox", label: "Inbox", q: "in:inbox" },
+  { id: "unread", label: "Unread", q: "in:inbox is:unread" },
+  { id: "starred", label: "Starred", q: "is:starred" },
+  { id: "sent", label: "Sent", q: "in:sent" },
+  { id: "all", label: "All mail", q: "" },
+];
+
+/** A page of your own Gmail conversations (25), newest first: one line each. */
+export async function listMail(memberId, { box = "inbox", search = "", pageToken = "" } = {}) {
+  const token = await accessToken(memberId);
+  const q = [MAIL_BOXES.find((b) => b.id === box)?.q ?? "in:inbox", search].filter(Boolean).join(" ");
+  const qs = new URLSearchParams({ maxResults: "25", ...(q ? { q } : {}), ...(pageToken ? { pageToken } : {}) });
+  const list = await gmailGet(token, `threads?${qs}`);
+  const meta = "format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=To";
+  const threads = await Promise.all(
+    (list.threads || []).map(async (t) => {
+      const d = await gmailGet(token, `threads/${t.id}?${meta}`).catch(() => null);
+      const msgs = d?.messages || [];
+      const last = msgs.at(-1) || {};
+      // Show the other person: for a thread you started, who it went to
+      const lastIn = [...msgs].reverse().find((m) => !(m.labelIds || []).includes("SENT"));
+      const who = lastIn ? header(lastIn, "From") : `To: ${header(msgs[0] || {}, "To")}`;
+      return {
+        id: t.id,
+        subject: header(msgs[0] || {}, "Subject") || "(no subject)",
+        who: who.replace(/\s*<.*>$/, "").replace(/"/g, "") || who,
+        email: (who.match(/<([^>]+)>/)?.[1] || who.replace(/^To:\s*/, "")).trim().toLowerCase(),
+        snippet: (last.snippet || t.snippet || "").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">"),
+        at: new Date(Number(last.internalDate) || Date.now()).toISOString(),
+        unread: msgs.some((m) => (m.labelIds || []).includes("UNREAD")),
+        starred: msgs.some((m) => (m.labelIds || []).includes("STARRED")),
+        count: msgs.length,
+      };
+    })
+  );
+  return { threads, next: list.nextPageToken || "" };
+}
+
+/** One of your own conversations, whole (like readThread, but throws so the page can say why). */
+export async function openMail(memberId, threadId, myAddress) {
+  await accessToken(memberId);
+  const t = await readThread(memberId, threadId, myAddress);
+  if (!t) throw new CalendarError("Couldn't open this email — connect Gmail again.", { reconnect: true });
+  return t;
 }

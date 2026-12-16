@@ -26,6 +26,8 @@ const PAGE_SCOPES = [
   ["/bots", ["bots", "proposals"]],
   ["/announcements", ["announcements"]],
   ["/chat", []],
+  // Your Gmail: reads from Google on every load, so only when you open it again
+  ["/mail", []],
   ["/dm", []],
   ["/messages", []],
   ["/drive", []],
