@@ -78,6 +78,15 @@ export const PROPOSAL_STAGES = {
   proposal_review: { label: "Review the deck", step: 4 },
   done: { label: "Proposal ready", step: 5 },
 };
+/** Stages where the strategist can still change every document. */
+export const DOCS_EDITABLE = ["picked_up", "crl_failed"];
+/** Creatives only go into the deck, so they can still be added until the proposal bot starts on it. */
+const CREATIVES_OPEN = [...DOCS_EDITABLE, "crl_queued", "crl_running", "awaiting_commercials", "proposal_queued", "proposal_failed"];
+export const canAddDoc = (stage, kind) => (kind === "creatives" ? CREATIVES_OPEN : DOCS_EDITABLE).includes(stage);
+/** Not while the CRL is building: the bot may be downloading the files at that moment. */
+export const canRemoveDoc = (stage, kind) => canAddDoc(stage, kind) && stage !== "crl_running";
+/** The documents can be taken back while no bot has used them: CRL still queued, or submitted without a CRL. */
+export const canTakeBack = (p) => p.stage === "crl_queued" || (p.stage === "awaiting_commercials" && !p.crl_url);
 export const PROPOSAL_STEPS = ["Brief", "Documents", "CRL", "Commercials", "Strategy & deck", "Ready"];
 
 // Same options as the website form (inloop-website src/data/services.js)

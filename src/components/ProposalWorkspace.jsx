@@ -4,12 +4,11 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { createClient } from "@/lib/supabase/browser";
-import { DOC_KINDS, IMAGE_EXT, PROPOSAL_STAGES } from "@/lib/constants";
+import { canAddDoc, canRemoveDoc, canTakeBack, DOC_KINDS, DOCS_EDITABLE, IMAGE_EXT, PROPOSAL_STAGES } from "@/lib/constants";
 import { fmtDateTime } from "@/lib/format";
-import { addDocument, approveDeck, pickUpBrief, removeDocument, requestDeckChanges, retryStep, saveCommercials, startUpload, submitForCrl } from "@/app/(crm)/briefs/actions";
+import { addDocument, approveDeck, pickUpBrief, removeDocument, requestDeckChanges, retryStep, saveCommercials, startUpload, submitForCrl, takeBackDocuments } from "@/app/(crm)/briefs/actions";
 import FileThumb from "@/components/FileThumb";
 
-const EDITABLE = ["picked_up", "crl_failed"];
 const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 function useAction() {
@@ -28,7 +27,7 @@ function useAction() {
 
 /* ------------------------------ Documents ------------------------------ */
 
-function DocSlot({ leadId, def, docs, editable }) {
+function DocSlot({ leadId, def, docs, editable, removable }) {
   const fileRef = useRef(null);
   const [link, setLink] = useState("");
   const [showLink, setShowLink] = useState(false);
@@ -70,7 +69,7 @@ function DocSlot({ leadId, def, docs, editable }) {
   };
 
   return (
-    <div className={`rounded-2xl p-4 transition ${done ? "tint-green" : "well"}`}>
+    <div id={`doc-${def.id}`} className={`scroll-mt-24 rounded-2xl p-4 transition ${done ? "tint-green" : "well"}`}>
       <div className="flex items-start gap-3">
         <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${done ? "bg-emerald-500 text-white" : "bg-panel text-muted shadow-[var(--card-shadow)]"}`}>
           <Icon name={done ? "check" : "file"} size={15} />
@@ -91,7 +90,7 @@ function DocSlot({ leadId, def, docs, editable }) {
                   <a href={d.href} target="_blank" rel="noreferrer" title={d.name}>
                     <FileThumb f={{ ...d, storage_path: d.storage_path || "file" }} className="h-full w-full" />
                   </a>
-                  {editable && (
+                  {removable && (
                     <button
                       onClick={() => run(() => removeDocument(d.id))}
                       disabled={pending}
@@ -115,7 +114,7 @@ function DocSlot({ leadId, def, docs, editable }) {
                     {d.name}
                   </a>
                   {d.size > 0 && <span className="shrink-0 text-faint">{kb(d.size)}</span>}
-                  {editable && (
+                  {removable && (
                     <button
                       onClick={() => run(() => removeDocument(d.id))}
                       disabled={pending}
@@ -281,7 +280,7 @@ function DeckReview({ p, deck, canReview }) {
 
 export default function ProposalWorkspace({ proposal: p, canPick, canWork, canCommercials }) {
   const stage = PROPOSAL_STAGES[p.stage] || PROPOSAL_STAGES.brief_shared;
-  const editable = canWork && EDITABLE.includes(p.stage);
+  const editable = canWork && DOCS_EDITABLE.includes(p.stage);
   const inputs = DOC_KINDS.map((def) => ({ def, docs: p.docs.filter((d) => d.kind === def.id) }));
   // At least one document; the CRL only runs when both PDFs it reads are there
   const ready = inputs.some((x) => x.docs.length);
@@ -295,6 +294,17 @@ export default function ProposalWorkspace({ proposal: p, canPick, canWork, canCo
   const busy = /queued|running/.test(p.stage);
   const { pending, error, run } = useAction();
   const [commercials, setCommercials] = useState(p.commercials || "");
+  // "Some documents are missing — send anyway?"
+  const [asking, setAsking] = useState(false);
+  const send = () => {
+    setAsking(false);
+    run(() => submitForCrl(p.lead_id));
+  };
+  const missing = inputs.filter((x) => !x.docs.length).map((x) => x.def);
+  const goAdd = () => {
+    setAsking(false);
+    document.getElementById(`doc-${missing[0].id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -325,6 +335,11 @@ export default function ProposalWorkspace({ proposal: p, canPick, canWork, canCo
             {pending ? "Picking up…" : "Pick up this brief"}
           </button>
         )}
+        {canWork && canTakeBack(p) && (
+          <button onClick={() => run(() => takeBackDocuments(p.lead_id))} disabled={pending} className="btn-ghost">
+            {pending ? "One moment…" : "Undo & edit documents"}
+          </button>
+        )}
         {stage.error && (p.stage === "crl_failed" ? canWork : canCommercials) && (
           <button onClick={() => run(() => retryStep(p.lead_id))} disabled={pending} className="btn-ghost">
             Retry
@@ -339,20 +354,40 @@ export default function ProposalWorkspace({ proposal: p, canPick, canWork, canCo
             Documents <span className="code">{inputs.filter((x) => x.docs.length).length}/4</span>
           </h3>
           {editable && (
-            <button onClick={() => run(() => submitForCrl(p.lead_id))} disabled={!ready || pending} className="btn-primary">
+            <button onClick={() => (missing.length ? setAsking(true) : send())} disabled={!ready || pending} className="btn-primary">
               <Icon name="sparkle" size={14} />
-              {pending ? "Sending…" : p.stage === "crl_failed" ? "Send to CRL bot again" : withCrl ? "Send to CRL bot" : "Submit documents"}
+              {pending ? "Sending…" : p.stage === "crl_failed" ? "Send for build again" : "Send for build"}
             </button>
           )}
         </div>
+        {editable && asking && missing.length > 0 && (
+          <div role="alert" className="tint-amber mb-3 flex flex-wrap items-center gap-3 rounded-2xl p-4 text-sm">
+            <div className="min-w-0 flex-1">
+              <div className="font-medium">Not added yet: {left.join(", ")}</div>
+              <div className="mt-0.5 text-xs text-ink/60">
+                {withCrl ? "Send it for build anyway?" : "No CRL will be built without both the reference-links and brand-identity PDFs. Send anyway?"}
+                {left.includes("Creatives") && " Creatives can still be added until the deck starts building."}
+              </div>
+            </div>
+            <button onClick={goAdd} className="btn-primary">
+              {missing.length === 1 ? `Add ${missing[0].label.toLowerCase()}` : "Add documents"}
+            </button>
+            <button onClick={send} disabled={pending} className="btn-ghost">
+              Send anyway
+            </button>
+          </div>
+        )}
         {!canWork && p.docs.filter((d) => d.kind !== "output").length === 0 ? (
           <p className="well-empty px-4 py-6 text-center text-sm text-muted">No documents yet.</p>
         ) : (
           <div className="grid gap-2.5 md:grid-cols-2">
             {inputs.map(({ def, docs }) => (
-              <DocSlot key={def.id} leadId={p.lead_id} def={def} docs={docs} editable={editable} />
+              <DocSlot key={def.id} leadId={p.lead_id} def={def} docs={docs} editable={canWork && canAddDoc(p.stage, def.id)} removable={canWork && canRemoveDoc(p.stage, def.id)} />
             ))}
           </div>
+        )}
+        {!editable && canWork && left.includes("Creatives") && canAddDoc(p.stage, "creatives") && (
+          <p className="mt-2 text-xs text-muted">No creatives yet — you can add them until the deck starts building.</p>
         )}
         {editable && (
           <p className="mt-2 text-xs text-muted">

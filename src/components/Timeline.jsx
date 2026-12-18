@@ -47,6 +47,8 @@ export const describe = (e) => {
       return <>Documents submitted — no CRL{e.data?.skipped?.length ? ` (left out: ${e.data.skipped.join(", ")})` : ""}</>;
     case "proposal_crl_queued":
       return "Documents sent to the CRL bot";
+    case "proposal_docs_reopened":
+      return "Documents taken back to edit";
     case "proposal_crl_ready":
       return (
         <>

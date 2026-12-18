@@ -7,7 +7,7 @@ import { db } from "@/lib/supabase/server";
 import { addEvents } from "@/lib/leads";
 import { BUCKET, queueJob } from "@/lib/proposals";
 import { canEnterCommercials, canSeeProposal, canWorkOnProposal, isAdmin, isStrategist } from "@/lib/permissions";
-import { DOC_KINDS, IMAGE_EXT } from "@/lib/constants";
+import { canAddDoc, canRemoveDoc, canTakeBack, DOC_KINDS, DOCS_EDITABLE, IMAGE_EXT } from "@/lib/constants";
 import { announce } from "@/lib/updates";
 
 const MAX_FILE = 50 * 1024 * 1024;
@@ -44,15 +44,12 @@ export async function pickUpBrief(leadId) {
   return { ok: true };
 }
 
-/** Stages where the strategist can still change the documents. */
-const EDITABLE = ["picked_up", "crl_failed"];
-
 /** Step 1 of a file upload: a one-time URL the browser uploads straight to storage with. */
 export async function startUpload(leadId, kind, fileName, size, type) {
   const me = await requireMember();
   const p = await loadProposal(leadId);
   if (!p || !canWorkOnProposal(me, p)) return { ok: false, error: "Pick up this brief first." };
-  if (!EDITABLE.includes(p.stage)) return { ok: false, error: "The documents are already with the bots." };
+  if (!canAddDoc(p.stage, kind)) return { ok: false, error: "The documents are already with the bots." };
   const def = DOC_KINDS.find((k) => k.id === kind);
   if (!def) return { ok: false, error: "Unknown document type." };
   if (!(size > 0) || size > MAX_FILE) return { ok: false, error: "Files must be under 50 MB — share bigger ones as a link." };
@@ -72,7 +69,7 @@ export async function addDocument(leadId, kind, doc) {
   const me = await requireMember();
   const p = await loadProposal(leadId);
   if (!p || !canWorkOnProposal(me, p)) return { ok: false, error: "Pick up this brief first." };
-  if (!EDITABLE.includes(p.stage)) return { ok: false, error: "The documents are already with the bots." };
+  if (!canAddDoc(p.stage, kind)) return { ok: false, error: "The documents are already with the bots." };
   const def = DOC_KINDS.find((k) => k.id === kind);
   if (!def) return { ok: false, error: "Unknown document type." };
 
@@ -100,7 +97,7 @@ export async function removeDocument(docId) {
   if (!d || d.kind === "output") return { ok: false, error: "Document not found." };
   const p = await loadProposal(d.lead_id);
   if (!p || !canWorkOnProposal(me, p)) return { ok: false, error: "You can't change this brief." };
-  if (!EDITABLE.includes(p.stage)) return { ok: false, error: "The documents are already with the bots." };
+  if (!canRemoveDoc(p.stage, d.kind)) return { ok: false, error: "The documents are already with the bots." };
   if (d.storage_path) await db().storage.from(BUCKET).remove([d.storage_path]);
   await db().from("lead_documents").delete().eq("id", docId);
   refresh(d.lead_id);
@@ -117,7 +114,7 @@ export async function submitForCrl(leadId) {
   const me = await requireMember();
   const p = await loadProposal(leadId);
   if (!p || !canWorkOnProposal(me, p)) return { ok: false, error: "Pick up this brief first." };
-  if (!EDITABLE.includes(p.stage)) return { ok: false, error: "Already submitted." };
+  if (!DOCS_EDITABLE.includes(p.stage)) return { ok: false, error: "Already submitted." };
   const { data: docs } = await db().from("lead_documents").select("kind, name, storage_path").eq("lead_id", leadId);
   const has = (kind) => (docs || []).some((d) => d.kind === kind);
   if (!DOC_KINDS.some((k) => has(k.id))) return { ok: false, error: "Upload at least one document." };
@@ -132,6 +129,36 @@ export async function submitForCrl(leadId) {
     await db().from("proposals").update({ stage: "awaiting_commercials", submitted_at: now, crl_url: "", error: "", updated_at: now }).eq("lead_id", leadId);
     await addEvents(leadId, me.id, [{ type: "proposal_crl_skipped", data: { skipped } }]);
   }
+  refresh(leadId);
+  return { ok: true };
+}
+
+/**
+ * Undo "Send for build" / "Submit documents": back to collecting the documents. Only while nothing has been
+ * built from them — the CRL job is still waiting in the queue, or there was no CRL for this one.
+ */
+export async function takeBackDocuments(leadId) {
+  const me = await requireMember();
+  const p = await loadProposal(leadId);
+  if (!p || !canWorkOnProposal(me, p)) return { ok: false, error: "You can't change this brief." };
+  if (!canTakeBack(p)) return { ok: false, error: "Too late to undo — the bot has already started on it." };
+  if (p.stage === "crl_queued") {
+    // Only a job still waiting is deleted; if the Mac worker claimed it a moment ago, it keeps running
+    const { error } = await db().from("jobs").delete().eq("lead_id", leadId).eq("type", "crl").eq("status", "queued");
+    if (error) return { ok: false, error: error.message };
+    const { data: running, error: runErr } = await db().from("jobs").select("id").eq("lead_id", leadId).eq("type", "crl").eq("status", "running").limit(1);
+    if (runErr) return { ok: false, error: runErr.message };
+    if (running.length) return { ok: false, error: "Too late to undo — the bot has just started on it." };
+  }
+  const { data, error } = await db()
+    .from("proposals")
+    .update({ stage: "picked_up", submitted_at: null, error: "", updated_at: new Date().toISOString() })
+    .eq("lead_id", leadId)
+    .eq("stage", p.stage)
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  if (!data.length) return { ok: false, error: "This proposal just moved on — refresh the page." };
+  await addEvents(leadId, me.id, [{ type: "proposal_docs_reopened" }]);
   refresh(leadId);
   return { ok: true };
 }
