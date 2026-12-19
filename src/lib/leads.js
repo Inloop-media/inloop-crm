@@ -163,7 +163,7 @@ export async function dashboardData(me) {
     listMeetings(me, { from: new Date().toISOString() }),
     listMeetings(me, { from: since }),
     listMembers({ activeOnly: true }),
-    listProposals(me),
+    listProposals(me, { slim: true }),
     activity,
   ]);
   if (error) throw new Error(error.message);
@@ -206,11 +206,15 @@ export async function getProposal(me, leadId) {
   return { ...p, docs: await signDocs(docs || []), jobs: jobs || [] };
 }
 
-/** Briefs for the strategist board: unclaimed ones + the member's own (everything for admin / ops). */
-export async function listProposals(me) {
+/**
+ * Briefs for the strategist board: unclaimed ones + the member's own (everything for admin / ops).
+ * `slim` leaves out the long brief and details texts (the home page only shows names and stages).
+ */
+export async function listProposals(me, { slim = false } = {}) {
+  const leadFields = slim ? BRIEF_LEAD_FIELDS.replace("details, brief, ", "") : BRIEF_LEAD_FIELDS;
   const { data, error } = await db()
     .from("proposals")
-    .select(`*, strategist:members!proposals_strategist_id_fkey(id, name), lead:leads(${BRIEF_LEAD_FIELDS})`)
+    .select(`*, strategist:members!proposals_strategist_id_fkey(id, name), lead:leads(${leadFields})`)
     .order("shared_at", { ascending: false })
     .limit(500);
   if (error) return [];
@@ -233,14 +237,17 @@ export async function listFeeds(me) {
   ]);
   if (error) return []; // before supabase/migrations/004_group_updates.sql
   const readAt = Object.fromEntries((reads || []).map((r) => [r.group_id, r.read_at]));
-  return Promise.all(
-    (groups || []).map(async (g) => {
-      let c = db().from("group_posts").select("id", { count: "exact", head: true }).eq("group_id", g.id);
-      if (readAt[g.id]) c = c.gt("created_at", readAt[g.id]);
-      const { count } = await c;
-      return { ...g, unread: count || 0 };
-    })
-  );
+  if (!groups?.length) return [];
+  // One read for every group's unread posts (it was one request per group, on every page)
+  const { data: posts } = await db()
+    .from("group_posts")
+    .select("group_id, created_at")
+    .in("group_id", groups.map((g) => g.id))
+    .order("created_at", { ascending: false })
+    .limit(1000);
+  const unread = {};
+  for (const p of posts || []) if (!readAt[p.group_id] || Date.parse(p.created_at) > Date.parse(readAt[p.group_id])) unread[p.group_id] = (unread[p.group_id] || 0) + 1;
+  return groups.map((g) => ({ ...g, unread: unread[g.id] || 0 }));
 }
 
 export async function listGroupPosts(groupId) {

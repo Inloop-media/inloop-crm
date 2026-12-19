@@ -35,7 +35,7 @@ export default async function BrandsPage({ searchParams }) {
   let drive = null;
   if (me.role === "admin") {
     const conn = await driveConnection();
-    const { data: made } = conn ? await db().from("drive_folders").select("brand_id, path") : { data: [] };
+    const { data: made } = conn ? await db().from("drive_folders").select("brand_id") : { data: [] };
     const counts = {};
     for (const f of made || []) counts[f.brand_id] = (counts[f.brand_id] || 0) + 1;
     drive = { conn: conn ? { email: conn.email || "", root_id: conn.root_id || null } : null, ready: Object.keys(counts).filter((id) => counts[id] >= 18) };

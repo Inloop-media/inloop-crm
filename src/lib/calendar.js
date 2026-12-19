@@ -33,6 +33,18 @@ export async function loadItems(brandIds, month) {
   return data || [];
 }
 
+/** Just enough of a month's items to count where each stands (home page): no briefs, captions or links. */
+export async function loadItemStages(brandIds, month) {
+  if (!brandIds.length) return [];
+  const { data, error } = await db()
+    .from("calendar_items")
+    .select("brand_id, status, task:tasks!calendar_items_task_id_fkey(status)")
+    .in("brand_id", brandIds)
+    .gte("publish_on", monthStart(month))
+    .lt("publish_on", monthStart(shiftMonth(month, 1)));
+  return error ? [] : data || [];
+}
+
 /** Upcoming items for a brand from today (client dashboard). */
 export async function upcomingItems(brandId, limit = 30) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: IST });

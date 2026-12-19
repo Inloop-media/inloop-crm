@@ -16,14 +16,14 @@ export const TASK_FIELDS =
   "calendar:calendar_items!calendar_items_task_id_fkey(id, publish_on, platform)";
 
 /**
- * TASK_FIELDS for lists: every column except the brief. Lists never show it, and the briefs were almost half
- * of what the home and tasks pages pulled from the database on every load and live refresh. One task's page
- * (getTask) still reads everything. A new column on tasks must be added here too if a list needs it.
+ * TASK_FIELDS for lists: only the columns a list shows or sorts by. Every task is read on each load and live
+ * refresh of the home and tasks pages, so the brief, reminder times, hold history and links to other tasks stay
+ * out. One task's page (getTask) still reads everything. If a list needs another column, add it here.
  */
 export const TASK_LIST_FIELDS = TASK_FIELDS.replace(
   "*, ",
-  "id, brand_id, title, kind, assignee_id, assigned_by, due_at, status, revision, feedback, due_soon_notified_at, overdue_notified_at, completed_at, done_at, created_at, updated_at, priority, hold_reason, held_from, held_at, held_by, for_task_id, post_item_id, lead_ok_at, lead_ok_by, campaign_id, ",
-);
+  "id, brand_id, title, kind, assignee_id, assigned_by, due_at, status, revision, feedback, done_at, created_at, updated_at, priority, hold_reason, lead_ok_at, campaign_id, ",
+).replace("brands(id, name, lead_id)", "brands(id, name)");
 
 /** Runs a task list query; before migration 049 (no campaign_id yet) it asks again without campaigns. */
 export async function selectTasks(build) {

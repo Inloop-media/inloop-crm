@@ -7,7 +7,7 @@ import WorkBar from "@/components/WorkBar";
 import { RoundLink } from "@/components/Bold";
 import { BrandMark } from "@/components/ui";
 import { db } from "@/lib/supabase/server";
-import { loadItems, monthLabel } from "@/lib/calendar";
+import { loadItemStages, monthLabel } from "@/lib/calendar";
 import { countBuckets } from "@/lib/workStatus";
 import { taskKindLabel } from "@/lib/constants";
 
@@ -26,7 +26,7 @@ export default async function BrandMonth() {
   ]);
   const list = brands || [];
   if (!list.length) return null;
-  const items = await loadItems(
+  const items = await loadItemStages(
     list.map((b) => b.id),
     month
   );
