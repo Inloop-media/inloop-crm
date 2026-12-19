@@ -205,7 +205,8 @@ const STATUS_PUSH = { in_progress: "⏳ Working on it", done: "✅ Done", reject
 
 /**
  * One change: { status } (receiver; requester may only reopen or withdraw), { forward: memberId } (receiver),
- * { note } (either side). Every change is added to the history and the other side is notified.
+ * { deliver: { files, links }, direct } (receiver: submits it; `direct` goes straight to the requester, without the
+ * check by whoever passed it on), { note } (either side). Every change is added to the history and the other side is notified.
  */
 export async function updateRequirement(me, id, change) {
   const { data: r } = await db().from("requirements").select("*").eq("id", id).maybeSingle();
@@ -243,7 +244,7 @@ export async function updateRequirement(me, id, change) {
     Object.assign(event, { type: "sent_back", to: pending.by, note });
     notify = [pending.by, r.to_id];
     push = { title: `↩️ ${me.name} sent it back`, body: note };
-  } else if (checker && receiver && (change.deliver || change.status === "done")) {
+  } else if (checker && receiver && !(change.deliver && change.direct) && (change.deliver || change.status === "done")) {
     // Done by the person it was passed to → it goes up to the one who passed it, for a check
     const prefix = `req/${r.id}/`;
     const files = (Array.isArray(change.deliver?.files) ? change.deliver.files : [])
@@ -269,7 +270,7 @@ export async function updateRequirement(me, id, change) {
     push = { title: `${STATUS_PUSH[change.status]}: ${r.title}`, body: note || `${me.name} updated your requirement` };
   } else if (change.deliver) {
     if (pending) return { ok: false, error: "Approve it or send it back first." };
-    // Upload & submit: the files / links go back to the requester and the requirement is done
+    // Submit: it goes back to the requester, with files / links if there are any, and the requirement is done
     if (!receiver) return { ok: false, error: "Only the person it was sent to can submit." };
     notify = forwarders;
     const prefix = `req/${r.id}/`;
@@ -281,13 +282,12 @@ export async function updateRequirement(me, id, change) {
       .map((l) => clean(l, 1000))
       .filter((l) => /^https?:\/\//i.test(l))
       .slice(0, 10);
-    if (!files.length && !links.length) return { ok: false, error: "Upload a file or add a link first." };
     patch.status = "done";
     patch.closed_at = now;
     Object.assign(event, { type: "delivered", files, links, ...(note ? { note } : {}) });
     notify = [r.from_id, r.to_id, ...notify];
     const what = files.length ? `${files.length} file${files.length > 1 ? "s" : ""}` : "a link";
-    push = { title: `📦 ${me.name} sent you ${what}`, body: r.title };
+    push = files.length || links.length ? { title: `📦 ${me.name} sent you ${what}`, body: r.title } : { title: `✅ Done: ${r.title}`, body: note || `${me.name} finished it.` };
   } else if (change.forward) {
     if (r.to_id !== me.id && !isStaff(me)) return { ok: false, error: "Only the person it was sent to can pass it on." };
     const up = await passTargets(me);

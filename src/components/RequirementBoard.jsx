@@ -138,7 +138,7 @@ function Delivered({ files = [], links = [] }) {
   );
 }
 
-/** Receiver: upload the files / assets (or paste a link) and submit — it goes back to the requester. */
+/** Receiver: submit it, with files or a link if there are any — it goes straight back to the requester. */
 function Submit({ r, note, onDone }) {
   const input = useRef(null);
   const [files, setFiles] = useState([]);
@@ -153,6 +153,7 @@ function Submit({ r, note, onDone }) {
   };
   const submit = async () => {
     setError("");
+    if (link.trim() && !/^https?:\/\//i.test(link.trim())) return setError("That isn't a link — it should start with https://. Write messages in the note box below.");
     try {
       const uploaded = [];
       for (let i = 0; i < files.length; i++) {
@@ -165,7 +166,7 @@ function Submit({ r, note, onDone }) {
         uploaded.push({ path: u.path, name: f.name, size: f.size, type: f.type });
       }
       setBusy("Submitting…");
-      const res = await changeRequirement(r.id, { deliver: { files: uploaded, links: link.trim() ? [link.trim()] : [] }, ...(note.trim() ? { note } : {}) });
+      const res = await changeRequirement(r.id, { deliver: { files: uploaded, links: link.trim() ? [link.trim()] : [] }, direct: true, ...(note.trim() ? { note } : {}) });
       if (!res.ok) throw new Error(res.error);
       setFiles([]);
       setLink("");
@@ -185,8 +186,8 @@ function Submit({ r, note, onDone }) {
         add(e.dataTransfer.files);
       }}
     >
-      <div className="mb-2 text-[12.5px] font-medium">Upload &amp; submit</div>
-      <p className="mb-2 text-[11.5px] text-muted">Add the files or assets {first(r.from?.name) || "they"} asked for. Submitting marks it done and sends them back.</p>
+      <div className="mb-2 text-[12.5px] font-medium">Submit to {first(r.from?.name) || "them"}</div>
+      <p className="mb-2 text-[11.5px] text-muted">It goes straight to {first(r.from?.name) || "them"} and is marked done. Files and links are optional.</p>
       {files.length > 0 && (
         <ul className="mb-2 flex flex-col gap-1">
           {files.map((f, i) => (
@@ -207,7 +208,7 @@ function Submit({ r, note, onDone }) {
           <Icon name="paperclip" size={13} /> Add files
         </button>
         <input className="field min-w-[180px] flex-1 py-1.5 text-[12.5px]" placeholder="…or paste a link (Drive, Figma)" value={link} onChange={(e) => setLink(e.target.value)} disabled={!!busy} />
-        <button type="button" disabled={!!busy || (!files.length && !/^https?:\/\//i.test(link.trim()))} onClick={submit} className="btn-primary btn-sm">
+        <button type="button" disabled={!!busy} onClick={submit} className="btn-primary btn-sm">
           <Icon name="arrow" size={13} /> {busy || `Submit to ${first(r.from?.name) || "them"}`}
         </button>
       </div>
@@ -463,7 +464,7 @@ function Detail({ r, meId, staff, admin, recipients, names, taskSetup = null, on
         </div>
       )}
       {checker && open && !toCheck && (
-        <p className="text-[12px] text-muted">When you submit, it goes to {first(names[checker])} to check before it reaches {first(names[r.from_id])}.</p>
+        <p className="text-[12px] text-muted">Want {first(names[checker])} to check it first? Use “Send to {first(names[checker])} to check” below.</p>
       )}
       {taskSetup && open && !toCheck && (r.to_id === meId || admin) && !hist.some((h) => h.type === "task") && <MakeTask r={r} setup={taskSetup} />}
       {receiver && open && !toCheck && (
@@ -482,8 +483,8 @@ function Detail({ r, meId, staff, admin, recipients, names, taskSetup = null, on
           </button>
         )}
         {receiver && open && !toCheck && (
-          <button disabled={pending} onClick={() => act({ status: "done" })} className="btn-primary btn-sm">
-            <Icon name="check" size={13} /> {checker ? `Done — send to ${first(names[checker])}` : "Mark done"}
+          <button disabled={pending} onClick={() => act({ status: "done" })} className={`${checker ? "btn-ghost" : "btn-primary"} btn-sm`}>
+            <Icon name="check" size={13} /> {checker ? `Send to ${first(names[checker])} to check` : "Mark done"}
           </button>
         )}
         {receiver && open && !requester && (
