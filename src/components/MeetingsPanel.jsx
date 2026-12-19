@@ -207,14 +207,14 @@ function Booker({ leadId, kind, ready, blockedReason, connected, domain, guests 
   const [guestIds, setGuestIds] = useState(() => (kind === "discovery" ? guests.filter((g) => g.is_default).map((g) => g.id) : []));
   const [toClient, setToClient] = useState(clientEmails);
   const [others, setOthers] = useState([]);
-  const [minutes, setMinutes] = useState(MEETING_MINUTES[kind]);
+  const minutes = MEETING_MINUTES[kind];
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState(null);
   const info = MEETING_KINDS[kind];
 
   const book = () =>
     start(async () => {
-      const res = await scheduleMeeting(leadId, kind, when, guestIds, { clientEmails: toClient, guestEmails: others, minutes });
+      const res = await scheduleMeeting(leadId, kind, when, guestIds, { clientEmails: toClient, guestEmails: others });
       if (res.ok) {
         setWhen("");
         setOthers([]);
@@ -230,7 +230,7 @@ function Booker({ leadId, kind, ready, blockedReason, connected, domain, guests 
         </span>
         <div>
           <div className="text-sm font-medium">Book {info.label.toLowerCase()}</div>
-          <div className="text-[11px] text-muted">{minutes === 60 ? "1 hour" : `${minutes} min`} · Google Meet</div>
+          <div className="text-[11px] text-muted">{minutes} min · Google Meet</div>
         </div>
       </div>
       {!ready ? (
@@ -265,27 +265,6 @@ function Booker({ leadId, kind, ready, blockedReason, connected, domain, guests 
           )}
           {guests.length > 0 && <GuestPicker guests={guests} value={guestIds} onChange={setGuestIds} />}
           <OtherGuests value={others} onChange={setOthers} />
-          <div>
-            <span className="label">How long</span>
-            <div className="flex gap-1.5">
-              {[
-                [30, "30 min"],
-                [60, "1 hour"],
-              ].map(([m, l]) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => {
-                    setMinutes(m);
-                    setWhen("");
-                  }}
-                  className={`rounded-full px-4 py-1.5 text-[12.5px] font-medium transition ${minutes === m ? "solid" : "bg-panel text-muted hover:text-ink"}`}
-                >
-                  {l}
-                </button>
-              ))}
-            </div>
-          </div>
           <SlotPicker minutes={minutes} value={when} onChange={setWhen} />
           <button onClick={book} disabled={!when || pending} className="btn-primary">
             <Icon name="video" size={14} />

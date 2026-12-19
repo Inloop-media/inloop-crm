@@ -348,8 +348,7 @@ const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || ""));
 /**
  * Book a Google Meet with the client.
  *   guestIds   teammates from the guest list
- *   extra      { clientEmails: [the lead's own emails to invite], guestEmails: [anyone else, e.g. the client's partner],
- *                minutes: 30 | 60 }
+ *   extra      { clientEmails: [the lead's own emails to invite], guestEmails: [anyone else, e.g. the client's partner] }
  */
 export async function scheduleMeeting(leadId, kind, when, guestIds = [], extra = {}) {
   const me = await requireMember();
@@ -372,8 +371,7 @@ export async function scheduleMeeting(leadId, kind, when, guestIds = [], extra =
   const { data: existing } = await db().from("meetings").select("id").eq("lead_id", leadId).eq("kind", kind).is("cancelled_at", null).gte("ends_at", new Date().toISOString()).limit(1);
   if (existing?.length) return { ok: false, error: `A ${MEETING_KINDS[kind].label.toLowerCase()} is already booked. Cancel it to book a new one.` };
 
-  const minutes = [30, 60].includes(Number(extra.minutes)) ? Number(extra.minutes) : MEETING_MINUTES[kind];
-  const end = new Date(start.getTime() + minutes * 60000);
+  const end = new Date(start.getTime() + MEETING_MINUTES[kind] * 60000);
   const clash = await clashingMeeting(start, end);
   if (clash)
     return {
