@@ -318,7 +318,8 @@ export async function openThread(me, parentId) {
 
 export async function markRead(me, channelId) {
   if (!isUuid(channelId)) return;
-  await db().from("chat_members").update({ last_read_at: new Date().toISOString() }).eq("channel_id", channelId).eq("member_id", me.id);
+  const { error } = await db().from("chat_members").update({ last_read_at: new Date().toISOString() }).eq("channel_id", channelId).eq("member_id", me.id);
+  if (error) console.error("chat: couldn't mark read", error.message);
 }
 
 // ── Writing ───────────────────────────────────────────────────────────────────────────────────

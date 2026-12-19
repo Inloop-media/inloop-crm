@@ -9,9 +9,12 @@ export async function loadSidebar() {
   return chat.sidebar(await requireMember());
 }
 
-export async function loadChannel(channelId) {
+/** `read`: it's on their screen, so it's marked read in the same call (a separate one could get lost). */
+export async function loadChannel(channelId, read = false) {
   const me = await requireMember();
-  return chat.openChannel(me, channelId);
+  const r = await chat.openChannel(me, channelId);
+  if (read && r.ok && r.joined) await chat.markRead(me, channelId);
+  return r;
 }
 
 export async function loadThread(parentId) {

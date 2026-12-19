@@ -106,12 +106,13 @@ export default function ChatApp({ me, initialSide, initialChannel, startOnList =
 
   const refreshChannel = useCallback(async (id = activeRef.current) => {
     if (!id) return;
-    const r = await loadChannel(id).catch(() => null);
+    const seen = !document.hidden;
+    const r = await loadChannel(id, seen).catch(() => null);
+    if (seen && r?.joined) refreshSide();
     if (activeRef.current !== id) return;
     if (r?.ok) {
       setData(r);
       setError("");
-      if (r.joined && !document.hidden) readChannel(id).then(refreshSide);
     } else if (r) setError(r.error);
   }, [refreshSide]);
 
@@ -130,19 +131,26 @@ export default function ChatApp({ me, initialSide, initialChannel, startOnList =
       setEditing(null);
       if (!keepPanel && (panel === "thread" || panel === "pins")) setPanel("");
       setLoading(true);
-      const r = await loadChannel(id).catch(() => null);
-      setLoading(false);
+      const r = await loadChannel(id, true).catch(() => null);
+      if (r?.joined) refreshSide();
       if (activeRef.current !== id) return;
+      setLoading(false);
       if (!r?.ok) return setError(r?.error || "Couldn't open that.");
       setReadMarks((cur) => (id in cur ? cur : { ...cur, [id]: r.channel.last_read_at }));
       setData(r);
       setError("");
       atBottom.current = true;
-      window.history.replaceState(null, "", `/chat?c=${id}`);
-      if (r.joined) readChannel(id).then(refreshSide);
+      // Last, on its own: Next drops server calls made in the same moment as an address change
+      setTimeout(() => activeRef.current === id && window.location.pathname === "/chat" && window.history.replaceState(null, "", `/chat?c=${id}`), 0);
     },
     [panel, refreshSide]
   );
+
+  // The menu's Chat number follows what's read here, without reloading the page
+  useEffect(() => {
+    const n = [...side.channels, ...side.dms].filter((c) => !c.muted || c.mentions).reduce((sum, c) => sum + c.unread, 0) + (side.reminders?.due || 0);
+    window.dispatchEvent(new CustomEvent("chat-unread", { detail: n }));
+  }, [side]);
 
   // First load: mark the open channel read; open a thread from a notification
   useEffect(() => {

@@ -18,6 +18,17 @@ function Badge({ n, className = "" }) {
   return <span className={`min-w-[18px] rounded-full bg-brand px-1 text-center text-[10px] font-semibold leading-[18px] tabular-nums text-white ${className}`}>{n > 99 ? "99+" : n}</span>;
 }
 
+/** The Chat number as the open chat page knows it; the server's own number again whenever the menu reloads. */
+function useChatUnread(menu) {
+  const [live, setLive] = useState(null);
+  useEffect(() => {
+    const on = (e) => setLive({ menu, n: e.detail });
+    window.addEventListener("chat-unread", on);
+    return () => window.removeEventListener("chat-unread", on);
+  }, [menu]);
+  return (it) => (it.href === "/chat" && live?.menu === menu ? { ...it, badge: live.n } : it);
+}
+
 /** Is the sidebar folded down to icons? (remembered on this device) */
 const subscribe = (cb) => {
   window.addEventListener("crm-fold", cb);
@@ -49,6 +60,7 @@ export function Sidebar({ groups, bottom }) {
   const path = usePathname();
   const router = useRouter();
   const fold = useFold();
+  const withUnread = useChatUnread(groups);
   const current = activeItem(path, groups.flatMap((g) => g.items));
   // Highlight the clicked item straight away, before the page arrives
   const [clicked, setClicked] = useState(null);
@@ -63,7 +75,7 @@ export function Sidebar({ groups, bottom }) {
         {groups.map((g) => (
           <div key={g.title} className="flex flex-col gap-0.5">
             {fold ? <span className="mx-auto mb-1 h-px w-6 bg-line" /> : <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">{g.title}</div>}
-            {g.items.map((it) => {
+            {g.items.map(withUnread).map((it) => {
               const on = (clicked || current?.href) === it.href;
               return (
                 <Link
@@ -230,7 +242,7 @@ export function PhoneTabs({ items, bottom = [] }) {
     setSeen(path);
     setOpen(false);
   }
-  const all = [...items, ...bottom];
+  const all = [...items.map(useChatUnread(items)), ...bottom];
   const main = all.slice(0, all.length > 5 ? 4 : 5);
   const rest = all.length > 5 ? all.slice(4) : [];
   const current = activeItem(path, all);
