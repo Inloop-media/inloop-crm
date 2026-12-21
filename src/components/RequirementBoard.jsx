@@ -10,7 +10,7 @@ import TaskFilesField from "@/components/TaskFilesField";
 import { Avatar } from "@/components/ui";
 import { addRequirement, changeRequirement, makeRequirementTask, requirementRefUploadUrl, requirementUploadUrl, seenRequirement } from "@/app/(crm)/requirements/actions";
 import { TASK_KINDS } from "@/lib/constants";
-import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 
 const MAX_FILE = 50 * 1024 * 1024;
 const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -161,7 +161,7 @@ function Submit({ r, note, onDone }) {
         setBusy(`Uploading ${i + 1} of ${files.length}…`);
         const u = await requirementUploadUrl(r.id, f.name, f.size);
         if (!u.ok) throw new Error(u.error);
-        const { error: upErr } = await createClient().storage.from("lead-docs").uploadToSignedUrl(u.path, u.token, f, { contentType: f.type || undefined });
+        const { error: upErr } = await putFile(u, f);
         if (upErr) throw new Error(upErr.message);
         uploaded.push({ path: u.path, name: f.name, size: f.size, type: f.type });
       }
@@ -285,7 +285,7 @@ export function NewRequirement({ recipients }) {
                     setBusy(`Uploading ${i + 1} of ${files.length}…`);
                     const u = await requirementRefUploadUrl(file.name, file.size);
                     if (!u.ok) return setError(u.error);
-                    const { error: upErr } = await createClient().storage.from("lead-docs").uploadToSignedUrl(u.path, u.token, file, { contentType: file.type || undefined });
+                    const { error: upErr } = await putFile(u, file);
                     if (upErr) return setError(`"${file.name}" didn't upload: ${upErr.message}`);
                     uploaded.push({ path: u.path, name: file.name, size: file.size, type: file.type });
                   }

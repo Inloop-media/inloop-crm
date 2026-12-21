@@ -8,7 +8,8 @@ export const metadata = { title: "Chat" };
 export default async function ChatPage({ searchParams }) {
   const { c, t, m } = await searchParams;
   const me = await requireMember();
-  const side = await sidebar(me);
+  // A channel asked for by its link opens alongside the list
+  const [side, asked] = await Promise.all([sidebar(me), c ? openChannel(me, c) : null]);
   if (!side.ok)
     return (
       <div className="page">
@@ -18,8 +19,7 @@ export default async function ChatPage({ searchParams }) {
   // Open the channel asked for, else #general (or the first one)
   const first = side.channels.find((x) => x.name === "general") || side.channels[0] || side.dms[0];
   // Phones start on the list when no channel was asked for; computers show #general beside it
-  const want = c || first?.id || "";
-  const opened = want ? await openChannel(me, want) : null;
+  const opened = c ? asked : first ? await openChannel(me, first.id) : null;
   return (
     <div className="page chat-fill md:h-full">
       <ChatApp

@@ -10,6 +10,7 @@ import { logTask } from "@/lib/tasks";
 import { canAssignTasks } from "@/lib/permissions";
 import { createTask } from "@/app/(crm)/tasks/actions";
 import { OPEN_REQ, createRequirement, markRequirementSeen, reqRefUploadUrl, reqUploadUrl, requirementAudience, taskStep, updateRequirement } from "@/lib/requirements";
+import { safeFileName } from "@/lib/fileName";
 
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
 
@@ -89,7 +90,7 @@ export async function makeRequirementTask(id, input = {}) {
   // The requirement's documents go along as the task's references (copied, so either side can remove theirs)
   const docs = (r.history || []).find((h) => h.type === "created")?.files || [];
   for (const f of docs.slice(0, 20)) {
-    const safe = String(f.name || "file").slice(0, 120).replace(/[^\w.\-]+/g, "_") || "file";
+    const safe = safeFileName(0);
     const path = `tasks/${made.id}/${Date.now()}-${safe}`;
     const { error } = await db().storage.from("lead-docs").copy(f.path, path);
     if (!error) await db().from("task_files").insert({ task_id: made.id, revision: 0, role: "reference", name: f.name || "file", storage_path: path, size: Number(f.size) || 0, uploaded_by: r.from_id }).then(() => {}, () => {});

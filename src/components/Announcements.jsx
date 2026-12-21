@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
-import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 import { announcementUploadUrl, deleteAnnouncement, postAnnouncement } from "@/app/(crm)/announcements/actions";
 import { small } from "@/lib/mediaThumb";
 
@@ -77,7 +77,7 @@ function Composer() {
       setBusy("Uploading…");
       const u = await announcementUploadUrl(file.name, file.size);
       if (!u.ok) return (setBusy(""), setError(u.error));
-      const { error: up } = await createClient().storage.from("lead-docs").uploadToSignedUrl(u.path, u.token, file, { contentType: file.type || undefined });
+      const { error: up } = await putFile(u, file);
       if (up) return (setBusy(""), setError(up.message));
       attached = { path: u.path, name: file.name, type: file.type };
     }

@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import DrivePicker from "@/components/DrivePicker";
 import { addTaskFile, listProductionCrew, requestRaw, startTaskUpload } from "@/app/(crm)/tasks/actions";
-import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 import { RAW_WHAT } from "@/lib/constants";
 
 function dueIn(days) {
@@ -70,15 +70,15 @@ export default function RawRequest({ task, crew = [], mine = false }) {
       if (!r.ok) return setError(r.error);
       for (const [i, file] of files.entries()) {
         setStatus(`Uploading ${i + 1} of ${files.length}…`);
-        const u = await startTaskUpload(r.id, file.name, file.size);
-        const up = u.ok ? await createClient().storage.from("lead-docs").uploadToSignedUrl(u.path, u.token, file, { contentType: file.type || undefined }) : { error: { message: u.error } };
+        const u = await startTaskUpload(r.id, file.name, file.size).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
+        const up = u.ok ? await putFile(u, file) : { error: { message: u.error } };
         if (up.error) {
           setStatus("");
           setError(`Sent, but "${file.name}" didn't upload: ${up.error.message}`);
           router.refresh();
           return;
         }
-        await addTaskFile(r.id, { path: u.path, name: file.name, size: file.size, role: "reference" });
+        await addTaskFile(r.id, { path: u.path, name: file.name, size: file.size, role: "reference" }).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
       }
       setStatus("");
       setFiles([]);

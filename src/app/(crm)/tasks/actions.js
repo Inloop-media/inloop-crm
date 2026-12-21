@@ -14,6 +14,7 @@ import { canAskUpdate, canAssignTasks, canPostContent, canReopenTask, canReviewT
 import { postingKit, queuePosting } from "@/lib/posting";
 import { campaignOf } from "@/lib/campaigns";
 import { closeRequirementFromTask, requirementAudience } from "@/lib/requirements";
+import { safeFileName } from "@/lib/fileName";
 
 const str = (v, max = 4000) => String(v ?? "").trim().slice(0, max);
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
@@ -672,7 +673,7 @@ export async function startTaskUpload(id, fileName, size) {
   const task = await loadTask(id);
   if (!(await canAddFiles(me, task))) return { ok: false, error: "This task isn't yours." };
   if (!(size > 0) || size > MAX_FILE) return { ok: false, error: "Files must be under 50 MB for now — add bigger videos as a link." };
-  const safe = str(fileName, 120).replace(/[^\w.\-]+/g, "_") || "file";
+  const safe = safeFileName(fileName);
   const path = `tasks/${task.id}/${Date.now()}-${safe}`;
   const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
   if (error) return { ok: false, error: error.message };

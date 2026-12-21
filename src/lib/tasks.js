@@ -94,17 +94,9 @@ export async function getTask(me, id) {
   Object.assign(t, flagged);
   // A shoot shows the reference files of the post it's for, so Production has the same brief
   const fileTasks = t.for_task_id ? [id, t.for_task_id] : [id];
-  const [{ data: allFiles }, { data: events }] = await Promise.all([
+  const [{ data: allFiles }, { data: events }, raws, forTask, { data: folders }, { data: post }] = await Promise.all([
     db().from("task_files").select("*, uploader:members(name)").in("task_id", fileTasks).order("created_at"),
     db().from("task_events").select("id, task_id, type, data, created_at, actor_id, actor:members(name)").eq("task_id", id).order("created_at", { ascending: false }).limit(100),
-  ]);
-  const files = (allFiles || []).filter((f) => f.task_id === id || f.role === "reference").map((f) => (f.task_id === id ? f : { ...f, from_main: true }));
-  const paths = files.filter((f) => f.storage_path).map((f) => f.storage_path);
-  let signed = {};
-  if (paths.length) {
-    signed = mediaLinks(paths);
-  }
-  const [raws, forTask, { data: folders }, { data: post }] = await Promise.all([
     rawRequests(id),
     t.for_task_id ? forTaskOf(t.for_task_id) : null,
     // The Drive folders its work goes into (empty before migration 035)
@@ -112,6 +104,12 @@ export async function getTask(me, id) {
     // Notes of the calendar post it was made from — read live, so later changes show up
     db().from("calendar_items").select("notes").eq("task_id", id).limit(1),
   ]);
+  const files = (allFiles || []).filter((f) => f.task_id === id || f.role === "reference").map((f) => (f.task_id === id ? f : { ...f, from_main: true }));
+  const paths = files.filter((f) => f.storage_path).map((f) => f.storage_path);
+  let signed = {};
+  if (paths.length) {
+    signed = mediaLinks(paths);
+  }
   const notes = post?.[0]?.notes || "";
   return { ...t, files: files.map((f) => fileLinks(f, signed)), events: events || [], raws, forTask, folders: folders || [], notes: (t.brief || "").includes(notes) ? "" : notes, instructions: (events || []).filter((e) => e.type === "instruction" && e.data?.text).reverse() };
 }

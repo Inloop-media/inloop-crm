@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
-import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 import { DOC_KINDS } from "@/lib/constants";
 import { botUploadUrl, deleteBotRun, retryBotRun, reviseProposal, startProposal } from "@/app/(crm)/bots/actions";
 
@@ -193,14 +193,12 @@ export default function ProposalBot({ runs, crlLinks = [] }) {
     const all = DOC_KINDS.flatMap((k) => docs[k.id].map((file) => ({ kind: k.id, file })));
     for (const [i, { kind, file }] of all.entries()) {
       setStatus(`Uploading ${i + 1} of ${all.length}…`);
-      const u = await botUploadUrl(file.name, file.size, "proposal");
+      const u = await botUploadUrl(file.name, file.size, "proposal").catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
       if (!u.ok) {
         setStatus("");
         return setError(u.error);
       }
-      const { error: up } = await createClient()
-        .storage.from("lead-docs")
-        .uploadToSignedUrl(u.path, u.token, file, { contentType: file.type || "application/octet-stream" });
+      const { error: up } = await putFile(u, file);
       if (up) {
         setStatus("");
         return setError(`${file.name} didn't upload: ${up.message}`);
@@ -208,7 +206,7 @@ export default function ProposalBot({ runs, crlLinks = [] }) {
       uploaded.push({ kind, name: file.name, path: u.path });
     }
     setStatus("Starting the bot…");
-    const r = await startProposal({ ...f, docs: uploaded });
+    const r = await startProposal({ ...f, docs: uploaded }).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
     setStatus("");
     if (!r.ok) return setError(r.error);
     setF(EMPTY);

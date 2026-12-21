@@ -6,6 +6,7 @@ import { addEvents } from "@/lib/leads";
 import { headIdsOf, isOperationsGroup, ownHeadIds, runnersOf, teamLeadIdsOf } from "@/lib/groups";
 import { leadName, leadProblem, normalizeLead } from "@/lib/leadShare";
 import { mediaLinks } from "@/lib/media";
+import { safeFileName } from "@/lib/fileName";
 
 // Direct messages inside the team. Who can talk to whom:
 //   • a person ↔ the manager of any group they are in (or its CBO when it has no manager)
@@ -141,7 +142,7 @@ const pairKey = (a, b) => [a, b].sort().join("_");
 
 export async function uploadUrl(meId, otherId, fileName, size) {
   if (!(size > 0) || size > DM_MAX_FILE) return { ok: false, error: "Files must be under 50 MB." };
-  const safe = String(fileName || "file").trim().slice(0, 120).replace(/[^\w.\-]+/g, "_") || "file";
+  const safe = safeFileName(fileName);
   const path = `dm/${pairKey(meId, otherId)}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
   if (error) return { ok: false, error: error.message };

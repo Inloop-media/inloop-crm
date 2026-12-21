@@ -4,6 +4,7 @@ import { db } from "@/lib/supabase/server";
 import { pushTo } from "@/lib/push";
 import { dmContacts } from "@/lib/dm";
 import { mediaLinks } from "@/lib/media";
+import { safeFileName } from "@/lib/fileName";
 
 // Requirements: someone asks their team lead (or their manager / CBO, e.g. when the team lead is off) for
 // something and both sides track it. The receiver can start it, say no, pass it up, or upload the files /
@@ -54,12 +55,15 @@ export async function listRequirements(me, box) {
     /* everything */
   } else if (box === "sent") q = q.eq("from_id", me.id);
   else q = q.eq("to_id", me.id);
-  const { data, error } = await q;
+  // My inbox also keeps what I passed on, so I can follow it and check the work when it comes back
+  const withPassed = box !== "sent" && !(box === "all" && isStaff(me));
+  const [{ data, error }, { data: passed }] = await Promise.all([
+    q,
+    withPassed ? db().from("requirements").select(FIELDS).contains("history", JSON.stringify([{ type: "forward", by: me.id }])).order("created_at", { ascending: false }).limit(200) : { data: [] },
+  ]);
   if (error) return { items: [], missing: /requirements/.test(error.message) };
   let rows = data || [];
-  // My inbox also keeps what I passed on, so I can follow it and check the work when it comes back
-  if (box !== "sent" && !(box === "all" && isStaff(me))) {
-    const { data: passed } = await db().from("requirements").select(FIELDS).contains("history", JSON.stringify([{ type: "forward", by: me.id }])).order("created_at", { ascending: false }).limit(200);
+  if (withPassed) {
     const have = new Set(rows.map((r) => r.id));
     rows = [...rows, ...(passed || []).filter((r) => !have.has(r.id) && r.from_id !== me.id)].sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
@@ -81,7 +85,7 @@ async function signFiles(items) {
 /** The person asking uploads a reference document, before the requirement exists (it's sent with it). */
 export async function reqRefUploadUrl(me, fileName, size) {
   if (!(size > 0) || size > REQ_MAX_FILE) return { ok: false, error: `"${String(fileName || "File").slice(0, 80)}" can't be attached — files must be under 50 MB.` };
-  const safe = String(fileName || "file").trim().slice(0, 120).replace(/[^\w.\-]+/g, "_") || "file";
+  const safe = safeFileName(fileName);
   const path = `${refPrefix(me.id)}${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
   if (error) return { ok: false, error: error.message };
@@ -95,7 +99,7 @@ export async function reqUploadUrl(me, id, fileName, size) {
   if (!r) return { ok: false, error: "Requirement not found." };
   if (r.to_id !== me.id && !isStaff(me)) return { ok: false, error: "Only the person it was sent to can upload." };
   if (!(size > 0) || size > REQ_MAX_FILE) return { ok: false, error: "Files must be under 50 MB." };
-  const safe = String(fileName || "file").trim().slice(0, 120).replace(/[^\w.\-]+/g, "_") || "file";
+  const safe = safeFileName(fileName);
   const path = `req/${id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
   if (error) return { ok: false, error: error.message };

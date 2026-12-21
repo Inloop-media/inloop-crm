@@ -10,6 +10,7 @@ import { Attachments, Linkified } from "@/components/BrandChat";
 import LeadFields from "@/components/LeadFields";
 import { leadName, leadProblem, normalizeLead } from "@/lib/leadShare";
 import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 import { addLeadFromDm, dmUploadUrl, editDm, loadDm, markDmRead, sendDm } from "@/app/(crm)/dm/actions";
 
 // A one-to-one chat with a teammate (your head, your team, other heads). Text, files, and "lead cards":
@@ -254,9 +255,11 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
   }, [unseen, other.id, router, live]);
 
   const addFiles = (list) => {
-    const picked = [...(list || [])].filter((f) => f.size > 0);
+    const all = [...(list || [])];
+    const picked = all.filter((f) => f.size > 0);
     const big = picked.find((f) => f.size > MAX);
-    if (big) setError(`${big.name} is over 50 MB.`);
+    const empty = all.find((f) => !f.size);
+    setError(big ? `${big.name} is over 50 MB. Share it as a Google Drive link instead.` : empty ? `${empty.name || "That file"} is empty or not downloaded on this device yet. Open it once, then attach it.` : "");
     setFiles((cur) => [...cur, ...picked.filter((f) => f.size <= MAX).map((file) => ({ file, name: file.name || "pasted-image.png", size: file.size, type: file.type, preview: /^image\//.test(file.type) ? URL.createObjectURL(file) : "" }))].slice(0, 10));
     input.current?.focus();
   };
@@ -277,7 +280,7 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
       for (const f of outgoing) {
         const u = await dmUploadUrl(other.id, f.name, f.size);
         if (!u.ok) throw new Error(u.error);
-        const { error: upErr } = await createClient().storage.from("lead-docs").uploadToSignedUrl(u.path, u.token, f.file, { contentType: f.type || undefined });
+        const { error: upErr } = await putFile(u, f.file);
         if (upErr) throw new Error(upErr.message);
         sent.push({ path: u.path, name: f.name, size: f.size, type: f.type });
       }

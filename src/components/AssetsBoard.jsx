@@ -5,7 +5,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
-import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 import { addAsset, assetUploadUrl, deleteAsset } from "@/app/(crm)/assets/actions";
 
 const KINDS = [
@@ -35,7 +35,7 @@ function AddAsset() {
         setBusy("Uploading…");
         const u = await assetUploadUrl(file.name, file.size);
         if (!u.ok) throw new Error(u.error);
-        const { error: upErr } = await createClient().storage.from("lead-docs").uploadToSignedUrl(u.path, u.token, file, { contentType: file.type || undefined });
+        const { error: upErr } = await putFile(u, file);
         if (upErr) throw new Error(upErr.message);
         up = { path: u.path, fileName: file.name, size: file.size };
       }

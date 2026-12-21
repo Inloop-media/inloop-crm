@@ -4,21 +4,19 @@
 import Icon from "@/components/Icon";
 import FileDrop from "@/components/FileDrop";
 import { addTaskFile, startTaskUpload } from "@/app/(crm)/tasks/actions";
-import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 
 /** Upload the picked files to a task as references. `onProgress` gets a line to show. Returns { ok, error }. */
 export async function uploadTaskFiles(taskId, files, onProgress) {
   try {
     for (const [i, file] of files.entries()) {
       onProgress?.(`Uploading ${i + 1} of ${files.length}…`);
-      const u = await startTaskUpload(taskId, file.name, file.size);
+      const u = await startTaskUpload(taskId, file.name, file.size).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
       const up = u.ok
-        ? await createClient()
-            .storage.from("lead-docs")
-            .uploadToSignedUrl(u.path, u.token, file, { contentType: file.type || undefined })
+        ? await putFile(u, file)
         : { error: { message: u.error } };
       if (up.error) return { ok: false, error: `Task given, but "${file.name}" didn't upload: ${up.error.message} — add it from the task page.` };
-      const saved = await addTaskFile(taskId, { path: u.path, name: file.name, size: file.size, role: "reference" });
+      const saved = await addTaskFile(taskId, { path: u.path, name: file.name, size: file.size, role: "reference" }).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
       if (saved && !saved.ok) return { ok: false, error: `Task given, but "${file.name}" didn't save: ${saved.error} — add it from the task page.` };
     }
     return { ok: true };

@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { after } from "next/server";
 import { db } from "@/lib/supabase/server";
 import { pushTo } from "@/lib/push";
@@ -6,6 +7,7 @@ import { dmContacts } from "@/lib/dm";
 import { runnersOf, teamLeadIdsOf } from "@/lib/groups";
 import { canAnnounce, canAssignTasks, canMakeGroups } from "@/lib/permissions";
 import { mediaLinks } from "@/lib/media";
+import { safeFileName } from "@/lib/fileName";
 
 // Chat — LOOP's own Slack-style messaging (migration 043).
 //   Channels: team / brand / project / department / announcements. Public ones anyone can join;
@@ -52,14 +54,14 @@ async function groupPeople(groupId) {
 
 /**
  * Puts me in the channels I belong to on my own: "everyone" channels, and department channels of groups
- * I'm in (or run). Runs when the chat opens; already-joined rows are left as they are.
+ * I'm in (or run). `auto` is every such channel, `rows` the ones I'm in. True when some were added.
  */
-async function syncAutoChannels(me) {
-  const { data: auto, error } = await db().from("chat_channels").select("id, everyone, group_id").is("archived_at", null).or("everyone.eq.true,group_id.not.is.null");
-  if (error) return !missing(error);
+async function joinAutoChannels(me, auto, rows) {
+  const joined = new Set(rows.map((r) => r.channel.id));
   const myGroups = new Set([...(me.groups || []), ...(me.ledGroups || []), ...(me.leadGroups || [])].map((g) => g.id));
-  const want = (auto || []).filter((c) => c.everyone || myGroups.has(c.group_id)).map((c) => ({ channel_id: c.id, member_id: me.id }));
-  if (want.length) await db().from("chat_members").upsert(want, { onConflict: "channel_id,member_id", ignoreDuplicates: true });
+  const want = auto.filter((c) => !joined.has(c.id) && (c.everyone || myGroups.has(c.group_id))).map((c) => ({ channel_id: c.id, member_id: me.id }));
+  if (!want.length) return false;
+  await db().from("chat_members").upsert(want, { onConflict: "channel_id,member_id", ignoreDuplicates: true });
   return true;
 }
 
@@ -76,9 +78,9 @@ async function channelRow(id) {
 
 /** Can I read this channel? Members can; public channels anyone can peek into; admin sees all. */
 async function access(me, channelId) {
-  const ch = await channelRow(channelId);
+  if (!isUuid(channelId)) return { error: "That conversation doesn't exist." };
+  const [ch, mine] = await Promise.all([channelRow(channelId), membership(channelId, me.id)]);
   if (!ch) return { error: "That conversation doesn't exist." };
-  const mine = await membership(ch.id, me.id);
   const canRead = Boolean(mine) || isAdmin(me) || (ch.kind === "channel" && !ch.is_private);
   if (!canRead) return { error: "You're not in this conversation." };
   return { ch, mine };
@@ -92,40 +94,48 @@ async function memberIdsOf(channelId) {
   return data || [];
 }
 
-async function names(ids) {
-  const list = [...new Set(ids.filter(Boolean))];
-  if (!list.length) return {};
-  const { data } = await db().from("members").select("id, name").in("id", list);
+/** { memberId: name } for everyone, read once per page. Can be asked for alongside the messages. */
+const names = cache(async () => {
+  const { data } = await db().from("members").select("id, name");
   return Object.fromEntries((data || []).map((m) => [m.id, m.name]));
-}
+});
 
 // ── The sidebar ───────────────────────────────────────────────────────────────────────────────
 
 /**
  * My channels and DMs with unread counts:
  *   { ok, channels: [...], dms: [...], mentions, reminders }   or   { ok: false, error } before migration 043.
+ * Read once per page (the menu's Chat number and the chat itself both ask).
  */
-export async function sidebar(me) {
-  if (!(await syncAutoChannels(me))) return { ok: false, error: NOT_SET_UP };
-  const { data: rows, error } = await db()
-    .from("chat_members")
-    .select("role, last_read_at, muted, channel:chat_channels!inner(*)")
-    .eq("member_id", me.id);
+export const sidebar = cache(async (me) => {
+  const myRows = () => db().from("chat_members").select("role, last_read_at, muted, channel:chat_channels!inner(*)").eq("member_id", me.id);
+  let [{ data: rows, error }, { data: auto }, { data: rem }] = await Promise.all([
+    myRows(),
+    db().from("chat_channels").select("id, everyone, group_id").is("archived_at", null).or("everyone.eq.true,group_id.not.is.null"),
+    db().from("chat_reminders").select("id, remind_at").eq("member_id", me.id).is("done_at", null),
+  ]);
+  if (!error && (await joinAutoChannels(me, auto || [], rows || []))) ({ data: rows, error } = await myRows());
   if (error) return { ok: false, error: missing(error) ? NOT_SET_UP : error.message };
   const live = (rows || []).filter((r) => !r.channel.archived_at);
   const ids = live.map((r) => r.channel.id);
   const oldest = live.reduce((min, r) => (r.last_read_at < min ? r.last_read_at : min), new Date().toISOString());
   const unread = {};
   const mentionIn = {};
+  const dmIds = live.filter((r) => r.channel.kind !== "channel").map((r) => r.channel.id);
+  const [{ data: fresh }, { data: mem }] = await Promise.all([
+    ids.length
+      ? db()
+          .from("chat_messages")
+          .select("channel_id, author_id, created_at, mentions, parent_id")
+          .in("channel_id", ids)
+          .gt("created_at", oldest)
+          .is("deleted_at", null)
+          .neq("author_id", me.id)
+          .limit(3000)
+      : { data: [] },
+    dmIds.length ? db().from("chat_members").select("channel_id, member:members(id, name)").in("channel_id", dmIds) : { data: [] },
+  ]);
   if (ids.length) {
-    const { data: fresh } = await db()
-      .from("chat_messages")
-      .select("channel_id, author_id, created_at, mentions, parent_id")
-      .in("channel_id", ids)
-      .gt("created_at", oldest)
-      .is("deleted_at", null)
-      .neq("author_id", me.id)
-      .limit(3000);
     const readAt = Object.fromEntries(live.map((r) => [r.channel.id, r.last_read_at]));
     for (const m of fresh || []) {
       if (m.created_at <= readAt[m.channel_id]) continue;
@@ -134,12 +144,8 @@ export async function sidebar(me) {
     }
   }
   // Names for DMs: the other people in them
-  const dmIds = live.filter((r) => r.channel.kind !== "channel").map((r) => r.channel.id);
   const people = {};
-  if (dmIds.length) {
-    const { data: mem } = await db().from("chat_members").select("channel_id, member:members(id, name)").in("channel_id", dmIds);
-    for (const x of mem || []) if (x.member && x.member.id !== me.id) (people[x.channel_id] ||= []).push({ id: x.member.id, name: x.member.name });
-  }
+  for (const x of mem || []) if (x.member && x.member.id !== me.id) (people[x.channel_id] ||= []).push({ id: x.member.id, name: x.member.name });
   const shape = (r) => ({
     id: r.channel.id,
     kind: r.channel.kind,
@@ -156,7 +162,6 @@ export async function sidebar(me) {
   });
   const channels = live.filter((r) => r.channel.kind === "channel").map(shape).sort((a, b) => (a.scope === "announce" ? -1 : b.scope === "announce" ? 1 : a.name.localeCompare(b.name)));
   const dms = live.filter((r) => r.channel.kind !== "channel").map(shape).sort((a, b) => b.last.localeCompare(a.last));
-  const { data: rem } = await db().from("chat_reminders").select("id, remind_at").eq("member_id", me.id).is("done_at", null);
   const now = new Date().toISOString();
   return {
     ok: true,
@@ -165,7 +170,7 @@ export async function sidebar(me) {
     canCreate: canMakeGroups(me),
     reminders: { due: (rem || []).filter((r) => r.remind_at <= now).length, all: (rem || []).length },
   };
-}
+});
 
 /** Unread count for the nav badge (top-level messages in my channels, plus due reminders). */
 export async function chatUnread(me) {
@@ -231,14 +236,14 @@ async function decorate(me, messages, channelId) {
   if (!messages.length) return messages;
   const ids = messages.map((m) => m.id);
   const taskIds = messages.map((m) => m.task_id).filter(Boolean);
-  const [{ data: reacts }, { data: pins }, tasksRes, { data: rem }, { data: replies }] = await Promise.all([
+  const [{ data: reacts }, { data: pins }, tasksRes, { data: rem }, { data: replies }, who] = await Promise.all([
     db().from("chat_reactions").select("message_id, member_id, emoji").in("message_id", ids),
     db().from("chat_pins").select("message_id").eq("channel_id", channelId),
     taskIds.length ? db().from("tasks").select("id, title, status, kind, due_at, assignee_id, brand:brands(name)").in("id", taskIds) : { data: [] },
     db().from("chat_reminders").select("message_id, remind_at").eq("member_id", me.id).is("done_at", null).in("message_id", ids),
     db().from("chat_messages").select("parent_id, author_id").in("parent_id", ids).is("deleted_at", null).limit(2000),
+    names(),
   ]);
-  const who = await names([...messages.map((m) => m.author_id), ...(reacts || []).map((r) => r.member_id), ...(tasksRes.data || []).map((t) => t.assignee_id), ...(replies || []).map((r) => r.author_id)]);
   const pinned = new Set((pins || []).map((p) => p.message_id));
   const tasks = Object.fromEntries((tasksRes.data || []).map((t) => [t.id, { id: t.id, title: t.title, status: t.status, kind: t.kind, due_at: t.due_at, brand: t.brand?.name || "", assignee: who[t.assignee_id] || "" }]));
   const reminders = Object.fromEntries((rem || []).map((r) => [r.message_id, r.remind_at]));
@@ -272,11 +277,11 @@ const MSG_FIELDS = "id, channel_id, author_id, parent_id, body, attachments, men
 export async function openChannel(me, channelId, limit = 150) {
   const { ch, mine, error } = await access(me, channelId);
   if (error) return { ok: false, error };
-  const [{ data: msgs }, members] = await Promise.all([
+  const [{ data: msgs }, members, who] = await Promise.all([
     db().from("chat_messages").select(MSG_FIELDS).eq("channel_id", ch.id).is("parent_id", null).order("created_at", { ascending: false }).limit(limit),
     memberIdsOf(ch.id),
+    names(),
   ]);
-  const who = await names(members.map((m) => m.member_id));
   const messages = await decorate(me, (msgs || []).reverse(), ch.id);
   const people = members.map((m) => ({ id: m.member_id, name: who[m.member_id] || "Someone" })).sort((a, b) => a.name.localeCompare(b.name));
   return {
@@ -329,7 +334,7 @@ export async function uploadUrl(me, channelId, fileName, size) {
   if (error) return { ok: false, error };
   if (!mine) return { ok: false, error: "Join the channel first." };
   if (!(size > 0) || size > CHAT_MAX_FILE) return { ok: false, error: "Files must be under 50 MB." };
-  const safe = clean(fileName || "file", 120).replace(/[^\w.\-]+/g, "_") || "file";
+  const safe = safeFileName(fileName);
   const path = `chat/${ch.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error: e } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
   if (e) return { ok: false, error: e.message };
@@ -511,7 +516,7 @@ export async function reminders(me) {
     .is("done_at", null)
     .order("remind_at");
   if (error) return [];
-  const who = await names((data || []).map((r) => r.message?.author_id));
+  const who = await names();
   return (data || [])
     .filter((r) => r.message && !r.message.deleted_at)
     .map((r) => ({
@@ -550,7 +555,7 @@ export async function search(me, q) {
     .order("created_at", { ascending: false })
     .limit(60);
   if (error) return [];
-  const who = await names((data || []).map((m) => m.author_id));
+  const who = await names();
   return (data || []).map((m) => ({ id: m.id, channel_id: m.channel_id, parent_id: m.parent_id, body: m.body, created_at: m.created_at, author: who[m.author_id] || "Someone", where: m.channel?.kind === "channel" ? `#${m.channel.name}` : "Direct message" }));
 }
 

@@ -9,6 +9,7 @@ import { BUCKET, queueJob } from "@/lib/proposals";
 import { canEnterCommercials, canSeeProposal, canWorkOnProposal, isAdmin, isStrategist } from "@/lib/permissions";
 import { canAddDoc, canRemoveDoc, canTakeBack, DOC_KINDS, DOCS_EDITABLE, IMAGE_EXT } from "@/lib/constants";
 import { announce } from "@/lib/updates";
+import { safeFileName } from "@/lib/fileName";
 
 const MAX_FILE = 50 * 1024 * 1024;
 const MAX_IMAGE = 20 * 1024 * 1024;
@@ -57,7 +58,7 @@ export async function startUpload(leadId, kind, fileName, size, type) {
   if (def.images && !IMAGE_EXT.test(fileName)) return { ok: false, error: `${fileName}: creatives must be JPG, PNG or WebP images — they go straight into the deck.` };
   if (def.images && size > MAX_IMAGE) return { ok: false, error: `${fileName} is over 20 MB — export it smaller.` };
 
-  const safe = str(fileName, 120).replace(/[^\w.\-]+/g, "_") || "file";
+  const safe = safeFileName(fileName);
   const path = `${p.lead.code}/${kind}/${Date.now()}-${safe}`;
   const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
   if (error) return { ok: false, error: error.message };

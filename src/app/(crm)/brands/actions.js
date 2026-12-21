@@ -10,6 +10,7 @@ import { onboardLead, resetClientPassword } from "@/lib/clients";
 import { BILLING, DEFAULT_TERMS, buildMouPdf } from "@/lib/mou";
 import { canOnboard, canSeeBrands } from "@/lib/permissions";
 import { chatUploadUrl, loadChat, markRead, postMessage } from "@/lib/chat";
+import { safeFileName } from "@/lib/fileName";
 
 const str = (v, max = 2000) => String(v ?? "").trim().slice(0, max);
 const BUCKET = "lead-docs";
@@ -102,7 +103,7 @@ export async function startSignedUpload(brandId, fileName, size, type) {
   if (error) return { ok: false, error };
   if (!(size > 0) || size > MAX_FILE) return { ok: false, error: "The file must be under 25 MB." };
   if (!/\.(pdf|jpe?g|png)$/i.test(fileName) && !/pdf|image/.test(type || "")) return { ok: false, error: "Upload the signed MOU as a PDF or a photo." };
-  const safe = str(fileName, 120).replace(/[^\w.\-]+/g, "_") || "signed.pdf";
+  const safe = safeFileName(fileName);
   const path = `${brand.lead.code}/mou_signed/${Date.now()}-${safe}`;
   const { data, error: e } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
   if (e) return { ok: false, error: e.message };

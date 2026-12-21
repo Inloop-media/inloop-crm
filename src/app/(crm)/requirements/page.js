@@ -19,11 +19,11 @@ export default async function RequirementsPage({ searchParams }) {
   // …unless nothing is waiting on them but someone replied on what they asked for
   const box = ["inbox", "sent", "all"].includes(sp.box) && (sp.box !== "all" || staff) ? sp.box : receives && !(counts.inbox === 0 && counts.sentUnread) ? "inbox" : "sent";
   const show = sp.show === "closed" ? "closed" : "open";
-  const { items, missing } = await listRequirements(me, box);
+  // Managers / CBOs can hand a requirement to someone in their team as a task
+  const giveTasks = canAssignTasks(me) && box !== "sent";
+  const [{ items, missing }, brands, people] = await Promise.all([listRequirements(me, box), giveTasks ? listBrands() : [], giveTasks ? listMakers(me) : []]);
   const openCount = items.filter((r) => OPEN_REQ.includes(r.status)).length;
   const shown = items.filter((r) => (show === "open" ? OPEN_REQ.includes(r.status) : !OPEN_REQ.includes(r.status)));
-  // Managers / CBOs can hand a requirement to someone in their team as a task
-  const [brands, people] = canAssignTasks(me) && box !== "sent" ? await Promise.all([listBrands(), listMakers(me)]) : [[], []];
   const taskSetup = people.length ? { brands: brands.filter((b) => b.stage === "active").map((b) => ({ id: b.id, name: b.name })).sort((a, b) => a.name.localeCompare(b.name)), people: people.map((p) => ({ id: p.id, name: p.name, open: p.open || 0 })) } : null;
   const names = await memberNames(items.flatMap((r) => [r.from_id, ...(r.history || []).flatMap((h) => [h.by, h.to, h.for])]));
   const href = (p) => `/requirements?${new URLSearchParams({ box, show, ...p })}`;

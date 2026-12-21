@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
-import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 import { confirmSigned, markMouSent, reopenMou, saveMou, startOnboarding, startSignedUpload } from "@/app/(crm)/brands/actions";
 import { fmtDateTime } from "@/lib/format";
 
@@ -81,12 +81,12 @@ export default function OnboardingPanel({ brand }) {
   const uploadSigned = async (file) => {
     setError("");
     setProgress(`Uploading ${file.name}…`);
-    const s = await startSignedUpload(brand.id, file.name, file.size, file.type);
+    const s = await startSignedUpload(brand.id, file.name, file.size, file.type).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
     if (!s.ok) {
       setProgress("");
       return setError(s.error);
     }
-    const { error: upErr } = await createClient().storage.from("lead-docs").uploadToSignedUrl(s.path, s.token, file, { contentType: file.type || undefined });
+    const { error: upErr } = await putFile(s, file);
     setProgress("");
     if (fileRef.current) fileRef.current.value = "";
     if (upErr) return setError(upErr.message);

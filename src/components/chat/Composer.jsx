@@ -3,13 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
-import { createClient } from "@/lib/supabase/browser";
-import { chatUploadUrl, editChat, findTasks, sendChat } from "@/app/(crm)/chat/actions";
+import { putFile } from "@/lib/putFile";
+import { editChat, findTasks } from "@/app/(crm)/chat/actions";
 
 // The message box: text with @mentions (type @ and pick someone), files (button, paste or drop), a task
 // card ("Share a task"), Enter to send, Shift+Enter for a new line. Also edits a message in place.
 
 const MAX = 50 * 1024 * 1024;
+
+/** Files and messages: a plain request, so it still finishes if you open another chat meanwhile (see api/chat). */
+async function post(body) {
+  const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  if (!r) return { ok: false, error: "No internet. Try again." };
+  return (await r.json().catch(() => null)) || { ok: false, error: "Couldn't send. Reload the page and try again." };
+}
 
 function TaskPicker({ onPick, onClose }) {
   const [q, setQ] = useState("");
@@ -83,9 +90,11 @@ export default function Composer({ channelId, parentId = null, people, meId, pla
   const matches = tag ? others.filter((p) => p.name.toLowerCase().includes(tag.q.toLowerCase())).slice(0, 6) : [];
 
   const addFiles = (list) => {
-    const picked = [...(list || [])].filter((f) => f.size > 0);
+    const all = [...(list || [])];
+    const picked = all.filter((f) => f.size > 0);
     const big = picked.find((f) => f.size > MAX);
-    if (big) setError(`${big.name} is over 50 MB.`);
+    const empty = all.find((f) => !f.size);
+    setError(big ? `${big.name} is over 50 MB. Share it as a Google Drive link instead.` : empty ? `${empty.name || "That file"} is empty or not downloaded on this device yet. Open it once, then attach it.` : "");
     setFiles((cur) => [...cur, ...picked.filter((f) => f.size <= MAX).map((file) => ({ file, name: file.name || "pasted-image.png", size: file.size, type: file.type, preview: /^image\//.test(file.type) ? URL.createObjectURL(file) : "" }))].slice(0, 10));
     input.current?.focus();
   };
@@ -131,14 +140,15 @@ export default function Composer({ channelId, parentId = null, people, meId, pla
     setFiles([]);
     try {
       const sent = [];
-      for (const f of outgoing) {
-        const u = await chatUploadUrl(channelId, f.name, f.size);
+      for (const [i, f] of outgoing.entries()) {
+        setBusy(outgoing.length > 1 ? `Uploading ${i + 1} of ${outgoing.length}…` : `Uploading ${f.name}…`);
+        const u = await post({ op: "upload", channelId, name: f.name, size: f.size });
         if (!u.ok) throw new Error(u.error);
-        const { error: upErr } = await createClient().storage.from("lead-docs").uploadToSignedUrl(u.path, u.token, f.file, { contentType: f.type || undefined });
+        const { error: upErr } = await putFile(u, f.file);
         if (upErr) throw new Error(upErr.message);
         sent.push({ path: u.path, name: f.name, size: f.size, type: f.type });
       }
-      const r = await sendChat(channelId, { body, attachments: sent, parentId, taskId: task?.id || null, mentions: mentionIds(body) });
+      const r = await post({ op: "send", channelId, input: { body, attachments: sent, parentId, taskId: task?.id || null, mentions: mentionIds(body) } });
       if (!r.ok) throw new Error(r.error);
       onSent?.(r.id);
     } catch (e) {

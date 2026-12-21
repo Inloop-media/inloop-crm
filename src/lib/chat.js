@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { db } from "@/lib/supabase/server";
 import { groupMemberIds, pushTo, staffIds } from "@/lib/push";
 import { mediaLinks } from "@/lib/media";
+import { safeFileName } from "@/lib/fileName";
 
 // One WhatsApp-style conversation per brand between the client and the team (admin / ops + execution
 // heads). Messages and read marks live in Postgres; live updates go out over Supabase Realtime
@@ -61,7 +62,7 @@ export async function loadChat(brandId, limit = 400) {
 /** Upload URL for a file going into this brand's chat. */
 export async function chatUploadUrl(brandId, fileName, size) {
   if (!(size > 0) || size > CHAT_MAX_FILE) return { ok: false, error: "Files must be under 50 MB." };
-  const safe = String(fileName || "file").trim().slice(0, 120).replace(/[^\w.\-]+/g, "_") || "file";
+  const safe = safeFileName(fileName);
   const path = `chat/${brandId}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
   if (error) return { ok: false, error: error.message };

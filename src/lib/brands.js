@@ -53,9 +53,8 @@ export async function getBrandForLead(leadId) {
 }
 
 /** Task counts per brand: { [brandId]: { total, done, open, review, client, overdue } } */
-async function taskCounts(brandIds) {
-  if (!brandIds.length) return {};
-  const { data } = await db().from("tasks").select("brand_id, status, due_at, assigner:members!tasks_assigned_by_fkey(name)").in("brand_id", brandIds).limit(10000);
+async function taskCounts() {
+  const { data } = await db().from("tasks").select("brand_id, status, due_at, assigner:members!tasks_assigned_by_fkey(name)").limit(10000);
   const now = Date.now();
   const out = {};
   for (const t of data || []) {
@@ -74,13 +73,15 @@ async function taskCounts(brandIds) {
 
 /** Every brand with its lead and task counts, onboarded ones first. */
 export async function listBrands() {
-  const { data, error } = await db()
-    .from("brands")
-    .select(`id, name, stage, services, onboarded_at, mou_sent_at, created_at, lead:leads(${LEAD_FIELDS})`)
-    .order("onboarded_at", { ascending: false, nullsFirst: false })
-    .order("created_at", { ascending: false });
+  const [{ data, error }, counts] = await Promise.all([
+    db()
+      .from("brands")
+      .select(`id, name, stage, services, onboarded_at, mou_sent_at, created_at, lead:leads(${LEAD_FIELDS})`)
+      .order("onboarded_at", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false }),
+    taskCounts(),
+  ]);
   if (error) return [];
-  const counts = await taskCounts((data || []).map((b) => b.id));
   return (data || []).map((b) => {
     const c = counts[b.id] || { total: 0, done: 0, open: 0, review: 0, client: 0, overdue: 0, by: {} };
     return { ...b, counts: c, assigners: Object.entries(c.by).sort((x, y) => y[1] - x[1]) };

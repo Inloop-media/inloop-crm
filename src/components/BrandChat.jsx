@@ -5,6 +5,7 @@ import Icon from "@/components/Icon";
 import ImageViewer from "@/components/ImageViewer";
 import { Avatar } from "@/components/ui";
 import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 import { small } from "@/lib/mediaThumb";
 
 // WhatsApp-style chat between a brand and the Inloop team.
@@ -251,9 +252,11 @@ export default function BrandChat({ brandId, brandName, side, meId, meName, init
   };
 
   const addFiles = (list) => {
-    const picked = [...(list || [])].filter((f) => f.size > 0);
+    const all = [...(list || [])];
+    const picked = all.filter((f) => f.size > 0);
     const big = picked.find((f) => f.size > 50 * 1024 * 1024);
-    if (big) setError(`${big.name} is over 50 MB.`);
+    const empty = all.find((f) => !f.size);
+    setError(big ? `${big.name} is over 50 MB. Share it as a Google Drive link instead.` : empty ? `${empty.name || "That file"} is empty or not downloaded on this device yet. Open it once, then attach it.` : "");
     const ok = picked.filter((f) => f.size <= 50 * 1024 * 1024);
     setFiles((cur) => [...cur, ...ok.map((file) => ({ file, name: file.name || "pasted-image.png", size: file.size, type: file.type, preview: /^image\//.test(file.type) ? URL.createObjectURL(file) : "" }))].slice(0, 10));
     input.current?.focus();
@@ -282,7 +285,7 @@ export default function BrandChat({ brandId, brandName, side, meId, meName, init
         if (outgoing.length > 1) setBusy(`Uploading ${i + 1} of ${outgoing.length}…`);
         const u = await upload(f.name, f.size);
         if (!u.ok) throw new Error(u.error);
-        const { error: upErr } = await createClient().storage.from("lead-docs").uploadToSignedUrl(u.path, u.token, f.file, { contentType: f.type || undefined });
+        const { error: upErr } = await putFile(u, f.file);
         if (upErr) throw new Error(upErr.message);
         sent.push({ path: u.path, name: f.name, size: f.size, type: f.type });
       }

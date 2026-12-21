@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import FileDrop from "@/components/FileDrop";
-import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 import { botUploadUrl, deleteBotRun, retryBotRun, startCrl } from "@/app/(crm)/bots/actions";
 
 const SLOTS = [
@@ -162,12 +162,12 @@ export default function CrlBot({ runs }) {
     for (const slot of SLOTS) {
       const f = files[slot.key];
       setStatus(`Uploading ${slot.label}…`);
-      const u = await botUploadUrl(f.name, f.size);
+      const u = await botUploadUrl(f.name, f.size).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
       if (!u.ok) {
         setStatus("");
         return setError(u.error);
       }
-      const { error: up } = await createClient().storage.from("lead-docs").uploadToSignedUrl(u.path, u.token, f, { contentType: "application/pdf" });
+      const { error: up } = await putFile(u, f, "application/pdf");
       if (up) {
         setStatus("");
         return setError(`${slot.label} didn't upload: ${up.message}`);

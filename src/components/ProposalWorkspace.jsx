@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
-import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 import { canAddDoc, canRemoveDoc, canTakeBack, DOC_KINDS, DOCS_EDITABLE, IMAGE_EXT, PROPOSAL_STAGES } from "@/lib/constants";
 import { fmtDateTime } from "@/lib/format";
 import { addDocument, approveDeck, pickUpBrief, removeDocument, requestDeckChanges, retryStep, saveCommercials, startUpload, submitForCrl, takeBackDocuments } from "@/app/(crm)/briefs/actions";
@@ -47,17 +47,17 @@ function DocSlot({ leadId, def, docs, editable, removable }) {
     };
     for (const [i, file] of files.entries()) {
       setProgress(files.length > 1 ? `Uploading ${i + 1} of ${files.length} — ${file.name}…` : `Uploading ${file.name}…`);
-      const s = await startUpload(leadId, def.id, file.name, file.size, file.type);
+      const s = await startUpload(leadId, def.id, file.name, file.size, file.type).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
       if (!s.ok) {
         fail(s.error);
         break;
       }
-      const { error: upErr } = await createClient().storage.from("lead-docs").uploadToSignedUrl(s.path, s.token, file, { contentType: file.type || undefined });
+      const { error: upErr } = await putFile(s, file);
       if (upErr) {
         fail(upErr.message);
         break;
       }
-      const r = await addDocument(leadId, def.id, { path: s.path, name: file.name, size: file.size });
+      const r = await addDocument(leadId, def.id, { path: s.path, name: file.name, size: file.size }).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
       if (!r.ok) {
         fail(r.error);
         break;
@@ -155,7 +155,7 @@ function DocSlot({ leadId, def, docs, editable, removable }) {
               onSubmit={(e) => {
                 e.preventDefault();
                 run(async () => {
-                  const r = await addDocument(leadId, def.id, { url: link });
+                  const r = await addDocument(leadId, def.id, { url: link }).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
                   if (r.ok) {
                     setLink("");
                     setShowLink(false);

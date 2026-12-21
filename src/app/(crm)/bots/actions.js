@@ -6,6 +6,7 @@ import { db } from "@/lib/supabase/server";
 import { canUseBots } from "@/lib/permissions";
 import { BOT_BUCKET, BOT_PREFIX, MIGRATION, PROPOSAL_MIGRATION } from "@/lib/bots";
 import { DOC_KINDS } from "@/lib/constants";
+import { safeFileName } from "@/lib/fileName";
 
 const MAX = 50 * 1024 * 1024;
 const fail = (error) => ({ ok: false, error: String(error?.message || error).slice(0, 300) });
@@ -16,7 +17,7 @@ export async function botUploadUrl(name, size, bot = "crl") {
   if (!canUseBots(me)) return fail("Only admin and the tech heads use bots.");
   if (bot !== "proposal" && !/\.pdf$/i.test(String(name || ""))) return fail("Upload the PDF.");
   if (!(size > 0) || size > MAX) return fail("Each file must be under 50 MB.");
-  const safe = String(name).replace(/[^\w.\-]+/g, "_").slice(0, 120);
+  const safe = safeFileName(name);
   const folder = bot === "proposal" ? "proposal/in" : "crl";
   const { data, error } = await db().storage.from(BOT_BUCKET).createSignedUploadUrl(`${BOT_PREFIX}${folder}/${Date.now()}-${safe}`);
   if (error) return fail(error);

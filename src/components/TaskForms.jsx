@@ -9,7 +9,7 @@ import FileDrop from "@/components/FileDrop";
 import Linkify from "@/components/Linkify";
 import DrivePicker from "@/components/DrivePicker";
 import { setTaskFolders } from "@/app/(crm)/drive/actions";
-import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 import TaskFilesField, { uploadTaskFiles } from "@/components/TaskFilesField";
 import { addTaskFile, addTaskInstruction, addTaskNote, createTask, holdTask, leadReview, reopenTask, resumeTask, deleteTask, removeTaskFile, reviewTask, setTaskStatus, startTaskUpload, updateTask } from "@/app/(crm)/tasks/actions";
 import { MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, TASK_KINDS, TASK_STATUSES } from "@/lib/constants";
@@ -314,17 +314,17 @@ export function TaskFiles({ task, canUpload, canDownload = true }) {
     setError("");
     for (const [i, file] of files.entries()) {
       setProgress(files.length > 1 ? `Uploading ${i + 1} of ${files.length} — ${file.name}…` : `Uploading ${file.name}…`);
-      const s = await startTaskUpload(task.id, file.name, file.size);
+      const s = await startTaskUpload(task.id, file.name, file.size).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
       if (!s.ok) {
         setError(s.error);
         break;
       }
-      const { error: upErr } = await createClient().storage.from("lead-docs").uploadToSignedUrl(s.path, s.token, file, { contentType: file.type || undefined });
+      const { error: upErr } = await putFile(s, file);
       if (upErr) {
         setError(upErr.message);
         break;
       }
-      const r = await addTaskFile(task.id, { path: s.path, name: file.name, size: file.size });
+      const r = await addTaskFile(task.id, { path: s.path, name: file.name, size: file.size }).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
       if (!r.ok) {
         setError(r.error);
         break;

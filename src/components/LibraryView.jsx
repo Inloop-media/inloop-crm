@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { BrandMark } from "@/components/ui";
-import { createClient } from "@/lib/supabase/browser";
+import { putFile } from "@/lib/putFile";
 import { addLibraryItems, createLibraryFolder, deleteLibraryFolder, deleteLibraryItem, finishLibraryDriveUpload, libraryFilesToMove, libraryUploadUrl, moveLibraryFileToDrive, moveLibraryItem, moveLibraryItemToSub, startLibraryDriveUpload } from "@/app/(crm)/library/actions";
 import FileThumb from "@/components/FileThumb";
 
@@ -234,7 +234,7 @@ export default function LibraryView({ brand, assets, subfolders = {}, foldersRea
         setBusy(`Uploading ${i + 1} of ${ok.length}…`);
         const u = await libraryUploadUrl(brand.id, x.section, f.name, f.size);
         if (!u.ok) throw new Error(u.error);
-        const { error: e } = await createClient().storage.from("lead-docs").uploadToSignedUrl(u.path, u.token, f, { contentType: f.type || undefined });
+        const { error: e } = await putFile(u, f);
         if (e) throw new Error(e.message);
         (saved[x.section] ||= []).push({ path: u.path, name: f.name, size: f.size, type: f.type, subfolder: x.subfolder });
       }

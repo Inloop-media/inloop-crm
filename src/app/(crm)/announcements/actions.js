@@ -7,6 +7,7 @@ import { db } from "@/lib/supabase/server";
 import { pushTo } from "@/lib/push";
 import { pingLive } from "@/lib/live";
 import { canAnnounce } from "@/lib/permissions";
+import { safeFileName } from "@/lib/fileName";
 
 const BUCKET = "lead-docs";
 const MAX = 25 * 1024 * 1024;
@@ -19,7 +20,7 @@ export async function announcementUploadUrl(name, size) {
   const me = await requireMember();
   if (!canAnnounce(me)) return { ok: false, error: "Only admin and the CBOs post announcements." };
   if (!(size > 0) || size > MAX) return { ok: false, error: "Attach a file under 25 MB — or paste a Google Drive link instead." };
-  const safe = str(name || "file", 120).replace(/[^\w.\-]+/g, "_") || "file";
+  const safe = safeFileName(name);
   const path = `announcements/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
   if (error) return { ok: false, error: error.message };

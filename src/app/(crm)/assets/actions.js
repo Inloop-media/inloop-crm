@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { canManageAssets } from "@/lib/permissions";
+import { safeFileName } from "@/lib/fileName";
 
 const KINDS = ["profile", "presentation", "work", "client", "other"];
 const MAX = 100 * 1024 * 1024;
@@ -15,7 +16,7 @@ export async function assetUploadUrl(name, size) {
   const me = await requireMember();
   if (!canManageAssets(me)) return { ok: false, error: "Only admin, the sales head and the development team's managers add brand assets." };
   if (!(size > 0) || size > MAX) return { ok: false, error: "Files must be under 100 MB — add bigger ones as a link." };
-  const safe = String(name || "file").replace(/[^\w.\-]+/g, "_").slice(0, 120);
+  const safe = safeFileName(name);
   const { data, error } = await db().storage.from("lead-docs").createSignedUploadUrl(`assets/${Date.now()}-${safe}`);
   if (error) return { ok: false, error: error.message };
   return { ok: true, path: data.path, token: data.token };

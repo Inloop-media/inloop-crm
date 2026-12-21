@@ -7,6 +7,7 @@ import { headers } from "next/headers";
 import { LIBRARY_FOLDERS, LIBRARY_MAX_FILE, LOCKED_FOLDERS, canDeleteLibrary, canManageLibrary, canSeeLocked } from "@/lib/library";
 import { getBrand } from "@/lib/brands";
 import { driveConnection, fileInfo, libraryFolder, moveFile, startUpload, trashFile, uploadBytes } from "@/lib/drive";
+import { safeFileName } from "@/lib/fileName";
 
 const BUCKET = "lead-docs";
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
@@ -44,7 +45,7 @@ export async function libraryUploadUrl(brandId, folder, name, size) {
   const { error } = await guard(brandId, folder);
   if (error) return { ok: false, error };
   if (!(size > 0) || size > LIBRARY_MAX_FILE) return { ok: false, error: "Files must be under 50 MB — add a Google Drive link for bigger ones." };
-  const safe = clean(name || "file", 120).replace(/[^\w.\-]+/g, "_") || "file";
+  const safe = safeFileName(name);
   const path = `library/${brandId}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error: e } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
   if (e) return { ok: false, error: e.message };
