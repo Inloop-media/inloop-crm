@@ -1,6 +1,5 @@
 import { db } from "@/lib/supabase/server";
-import { signDocs } from "@/lib/leads";
-import { markRunning } from "@/lib/proposals";
+import { BUCKET, failJob, markRunning } from "@/lib/proposals";
 import { unauthorised, workerAuthorised } from "@/lib/worker-auth";
 import { fullName } from "@/lib/format";
 
@@ -30,6 +29,19 @@ export async function POST(request) {
     db().from("lead_documents").select("id, kind, name, storage_path, url").eq("lead_id", job.lead_id).neq("kind", "output").order("created_at"),
   ]);
 
+  // Full storage links: the worker isn't signed in, so the CRM's own /api/media links don't work for it
+  const files = (docs || []).filter((d) => d.storage_path);
+  const links = {};
+  if (files.length) {
+    const { data: signed, error: e } = await db().storage.from(BUCKET).createSignedUrls(files.map((d) => d.storage_path), 3600);
+    files.forEach((d, i) => (links[d.id] = signed?.[i]?.signedUrl));
+    const lost = files.filter((d) => !links[d.id]);
+    if (e || lost.length) {
+      await failJob(job, `Couldn't read ${lost.map((d) => d.name).join(", ") || "the documents"}. Retry, or upload again.`);
+      return Response.json({ ok: true, job: null });
+    }
+  }
+
   return Response.json({
     ok: true,
     job: { id: job.id, type: job.type, attempts: job.attempts },
@@ -42,6 +54,6 @@ export async function POST(request) {
       feedback: proposal?.feedback || "",
       revision: proposal?.revision || 1,
     },
-    docs: (await signDocs(docs || [])).map((d) => ({ kind: d.kind, name: d.name, url: d.href, is_file: Boolean(d.storage_path) })),
+    docs: (docs || []).map((d) => ({ kind: d.kind, name: d.name, url: d.storage_path ? links[d.id] : d.url, is_file: Boolean(d.storage_path) })),
   });
 }
