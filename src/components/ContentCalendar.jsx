@@ -422,7 +422,7 @@ function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete 
                         <label htmlFor="cal-brief" className="label">
                           Brief
                         </label>
-                        <textarea id="cal-brief" className="field resize-y" rows={4} maxLength={4000} placeholder="Copy, sizes, what to make…" value={brief} onChange={(e) => setBrief(e.target.value)} autoFocus />
+                        <textarea id="cal-brief" className="field resize-y" rows={4} placeholder="Copy, sizes, what to make…" value={brief} onChange={(e) => setBrief(e.target.value)} autoFocus />
                       </div>
                     )}
                     {notesBox}

@@ -252,3 +252,10 @@ export const KIND_COLOR = {
   calendar: "#a855f7",
   other: "#64748b",
 };
+
+/** Longest brief or note a task takes. Anything longer is refused with a message, never cut without telling. */
+export const BRIEF_MAX = 50000;
+export const tooLong = (text, what = "brief") => {
+  const n = String(text ?? "").trim().length;
+  return n > BRIEF_MAX ? `The ${what} is too long (${n.toLocaleString("en-IN")} characters, the most is ${BRIEF_MAX.toLocaleString("en-IN")}). Nothing was saved. Put the rest in a file and attach it.` : "";
+};

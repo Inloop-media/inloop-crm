@@ -731,11 +731,11 @@ export function TaskAdmin({ task, people, campaigns = [] }) {
       )}
       <label className="flex flex-col gap-1.5">
         <span className="text-xs text-muted">Brief</span>
-        <textarea className="field resize-y" rows={4} maxLength={8000} placeholder="Copy, references, sizes, links…" value={brief} onChange={(e) => setBrief(e.target.value)} />
+        <textarea className="field resize-y" rows={4} placeholder="Copy, references, sizes, links…" value={brief} onChange={(e) => setBrief(e.target.value)} />
       </label>
       <label className="flex flex-col gap-1.5">
         <span className="text-xs text-muted">Add notes</span>
-        <textarea className="field resize-y" rows={3} maxLength={8000} placeholder="Important notes, instructions, changes… shown on the task" value={note} onChange={(e) => setNote(e.target.value)} />
+        <textarea className="field resize-y" rows={3} placeholder="Important notes, instructions, changes… shown on the task" value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
       {/* Not drag-anywhere here: dropping on the page uploads the work itself */}
       <TaskFilesField files={files} setFiles={setFiles} title="Attach images / files" what="references, images, copy" canDrop={false} />

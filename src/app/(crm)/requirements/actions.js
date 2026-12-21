@@ -76,7 +76,7 @@ export async function makeRequirementTask(id, input = {}) {
     if (t && t.status !== "done") return { ok: false, error: "It's already a task — open it from the history." };
   }
   const { data: asker } = await db().from("members").select("name").eq("id", r.from_id).maybeSingle();
-  const extra = String(input.brief || "").trim().slice(0, 4000);
+  const extra = String(input.brief || "").trim();
   const brief = [r.details, extra && `From ${me.name.split(" ")[0]}:\n${extra}`, `Asked by ${asker?.name || "a teammate"} as a requirement — when it's approved, it goes back to them.`].filter(Boolean).join("\n\n");
   const made = await createTask(input.brand_id, {
     title: r.title,

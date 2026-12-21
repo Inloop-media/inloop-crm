@@ -8,7 +8,7 @@ import { db } from "@/lib/supabase/server";
 import { getBrand } from "@/lib/brands";
 import { pingLive } from "@/lib/live";
 import { canAssignTo, canEditFeedback, getTask, logTask, notifyTask, productionPeople, sharerIds, taskAudience, TASK_FIELDS, withLeadFlags } from "@/lib/tasks";
-import { MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, RAW_WHAT, TASK_KINDS, TASK_STATUSES, taskKindLabel } from "@/lib/constants";
+import { BRIEF_MAX, MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, RAW_WHAT, TASK_KINDS, TASK_STATUSES, taskKindLabel, tooLong } from "@/lib/constants";
 import { askTargets, asksOf } from "@/lib/updateAsks";
 import { canAskUpdate, canAssignTasks, canPostContent, canReopenTask, canReviewTask, canSeeCalendar, isOpsHead } from "@/lib/permissions";
 import { postingKit, queuePosting } from "@/lib/posting";
@@ -108,6 +108,7 @@ export async function createTask(brandId, input) {
   if (!brand) return { ok: false, error: "Brand not found." };
   const title = str(input.title, 160);
   if (!title) return { ok: false, error: "Give the task a title." };
+  if (tooLong(input.brief)) return { ok: false, error: tooLong(input.brief) };
   const kind = TASK_KINDS.some((k) => k.id === input.kind) ? input.kind : "other";
   const assignee = await activeMember(input.assignee_id);
   if (!assignee) return { ok: false, error: "Pick who does it." };
@@ -117,7 +118,7 @@ export async function createTask(brandId, input) {
 
   const priority = PRIORITIES.some((p) => p.id === input.priority) ? input.priority : "medium";
   const campaign = await campaignOf(brandId, input.campaign_id);
-  const row = { brand_id: brandId, title, kind, brief: str(input.brief, 8000), assignee_id: assignee.id, assigned_by: me.id, due_at: due, priority, ...(campaign ? { campaign_id: campaign.id } : {}) };
+  const row = { brand_id: brandId, title, kind, brief: str(input.brief, BRIEF_MAX), assignee_id: assignee.id, assigned_by: me.id, due_at: due, priority, ...(campaign ? { campaign_id: campaign.id } : {}) };
   let { data: task, error } = await db().from("tasks").insert(row).select(TASK_FIELDS).single();
   if (error && /priority/.test(error.message)) {
     // Before migration 017: save without a priority
@@ -157,10 +158,11 @@ export async function requestRaw(forId, input) {
   if (due === undefined) return { ok: false, error: "The due date isn't valid." };
   // Production gets the same brief as the designer / editor (and the post's notes); anything the manager
   // writes for the shoot goes on top
-  const extra = str(input.brief, 4000);
+  if (tooLong(input.brief)) return { ok: false, error: tooLong(input.brief) };
+  const extra = str(input.brief, BRIEF_MAX);
   const { data: post } = await db().from("calendar_items").select("notes").eq("task_id", task.id).limit(1);
   const postNotes = str(post?.[0]?.notes, 2000);
-  const brief = [extra && `For the shoot:\n${extra}`, task.brief && `${extra ? "The post's brief" : "Brief"}:\n${task.brief}`, postNotes && !task.brief.includes(postNotes) && `Notes:\n${postNotes}`].filter(Boolean).join("\n\n").slice(0, 8000);
+  const brief = [extra && `For the shoot:\n${extra}`, task.brief && `${extra ? "The post's brief" : "Brief"}:\n${task.brief}`, postNotes && !task.brief.includes(postNotes) && `Notes:\n${postNotes}`].filter(Boolean).join("\n\n");
   if (!brief) return { ok: false, error: "Write what to shoot — the task has no brief to send." };
 
   const row = {
@@ -223,7 +225,8 @@ export async function updateTask(id, patch) {
     if (!t) return { ok: false, error: "The task needs a title." };
     if (t !== task.title) changes.title = t;
   }
-  if ("brief" in patch && str(patch.brief, 8000) !== (task.brief || "")) changes.brief = str(patch.brief, 8000);
+  if ("brief" in patch && tooLong(patch.brief)) return { ok: false, error: tooLong(patch.brief) };
+  if ("brief" in patch && str(patch.brief, BRIEF_MAX) !== (task.brief || "")) changes.brief = str(patch.brief, BRIEF_MAX);
   if ("kind" in patch && patch.kind !== task.kind && TASK_KINDS.some((k) => k.id === patch.kind)) changes.kind = patch.kind;
   if ("priority" in patch && patch.priority !== (task.priority || "medium") && PRIORITIES.some((p) => p.id === patch.priority)) changes.priority = patch.priority;
   if ("campaign_id" in patch && (patch.campaign_id || null) !== (task.campaign_id || null)) {
@@ -718,7 +721,8 @@ export async function addTaskInstruction(id, text) {
   const me = await requireMember();
   const task = await loadTask(id);
   if (!task || !canAssignTasks(me)) return { ok: false, error: "You can't add notes to this task." };
-  const body = str(text, 8000);
+  if (tooLong(text)) return { ok: false, error: tooLong(text, "note") };
+  const body = str(text, BRIEF_MAX);
   if (!body) return { ok: false, error: "Write the note first." };
   await logTask(id, me.id, "instruction", { text: body });
   if (task.assignee_id && task.assignee_id !== me.id) after(() => notifyTask([task.assignee_id], task, "📝 New note on your task", `${me.name.split(" ")[0]}: ${body.slice(0, 120)}`));
@@ -865,7 +869,8 @@ export async function editFeedback(id, text) {
   const task = await getTask(me, id);
   if (!task) return { ok: false, error: "Task not found." };
   if (!canEditFeedback(me, task)) return { ok: false, error: "Only admin, the CBOs and whoever sent it back can edit this." };
-  const note = String(text || "").trim().slice(0, 8000);
+  if (tooLong(text)) return { ok: false, error: tooLong(text, "note") };
+  const note = str(text, BRIEF_MAX);
   if (!note) return { ok: false, error: "Write what to change." };
   if (note === task.feedback) return { ok: true };
   const { error } = await db().from("tasks").update({ feedback: note, updated_at: new Date().toISOString() }).eq("id", id);

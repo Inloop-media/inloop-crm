@@ -264,7 +264,7 @@ async function syncLinked(me, before, now) {
       if (now.title !== before.title && now.title.slice(0, 160) !== task.title) changes.title = now.title.slice(0, 160);
       if (now.kind !== before.kind && now.kind !== task.kind) changes.kind = now.kind;
       const brief = resyncBrief(task.brief, before, now);
-      if (brief !== (task.brief || "")) changes.brief = brief.slice(0, 8000);
+      if (brief !== (task.brief || "")) changes.brief = brief;
       if (moved && task.due_at && task.status !== "done") {
         const days = Math.round((Date.parse(now.publish_on) - Date.parse(before.publish_on)) / DAY_MS);
         changes.due_at = new Date(Date.parse(task.due_at) + days * DAY_MS).toISOString();
@@ -317,7 +317,7 @@ export async function assignCalendarItem(id, { assignee_id, due_at, brief, refer
   if (blocked) return { ok: false, error: blocked };
   // What was typed while assigning comes first, then everything planned on the calendar
   const typed = (Array.isArray(references) ? references : []).map((r) => str(r, 500)).filter(Boolean).slice(0, 20);
-  const text = [str(brief, 4000), ...calendarBlocks(item, typed)].filter(Boolean).join("\n\n");
+  const text = [String(brief ?? "").trim(), ...calendarBlocks(item, typed)].filter(Boolean).join("\n\n");
   const res = await createTask(item.brand_id, { title: item.title, kind: item.kind, assignee_id, due_at, brief: text, priority });
   if (!res.ok) return res;
   await db().from("calendar_items").update({ task_id: res.id, updated_at: new Date().toISOString() }).eq("id", id);
