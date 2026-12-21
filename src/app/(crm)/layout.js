@@ -10,6 +10,7 @@ import Celebration from "@/components/Celebration";
 import AnnouncementPopup from "@/components/AnnouncementPopup";
 import { unseenAnnouncements } from "@/lib/announcements";
 import LiveRefresh from "@/components/LiveRefresh";
+import PasteLists from "@/components/PasteLists";
 import { unreadCounts } from "@/lib/chat";
 import { unseenCelebrations } from "@/lib/brands";
 import { taskBadge } from "@/lib/tasks";
@@ -201,6 +202,7 @@ export default async function CrmLayout({ children }) {
       <Celebration initial={celebrations} />
       <AnnouncementPopup initial={announcements} />
       <LiveRefresh meId={me.id} />
+      <PasteLists />
     </div>
   );
 }

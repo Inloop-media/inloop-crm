@@ -500,7 +500,7 @@ function useFeedbackExtras(taskId) {
     fields: (
       <div className="flex flex-col gap-2">
         <TaskFilesField files={files} setFiles={setFiles} title="Attach images / files (optional)" what="screenshots, references" canDrop={false} />
-        <textarea className="field resize-y" rows={2} value={links} onChange={(e) => setLinks(e.target.value)} placeholder="Links (optional) — one per line" />
+        <textarea data-plain-paste className="field resize-y" rows={2} value={links} onChange={(e) => setLinks(e.target.value)} placeholder="Links (optional) — one per line" />
       </div>
     ),
   };

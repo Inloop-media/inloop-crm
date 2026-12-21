@@ -149,7 +149,7 @@ export function LinkedinSettings({ cfg, since, perRun, bot = "linkedin", price =
       <h2 className="text-[15px] font-medium">What to search</h2>
       <label className="flex flex-col gap-1 text-[12px] text-muted">
         Keywords — one per line
-        <textarea rows={6} className="field resize-y text-[13px]" value={f.keywords} onChange={set("keywords")} />
+        <textarea data-plain-paste rows={6} className="field resize-y text-[13px]" value={f.keywords} onChange={set("keywords")} />
       </label>
       <div className="grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 text-[12px] text-muted">
