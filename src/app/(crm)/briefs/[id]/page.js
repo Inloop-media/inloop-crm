@@ -1,3 +1,4 @@
+import Formatted from "@/components/Formatted";
 import Linkify from "@/components/Linkify";
 import { notFound, redirect } from "next/navigation";
 import ProposalWorkspace from "@/components/ProposalWorkspace";
@@ -53,7 +54,7 @@ export default async function BriefPage({ params }) {
       <div className="rise mt-5 grid gap-5 [animation-delay:120ms] lg:grid-cols-[380px_1fr]">
         <div className="flex flex-col gap-5">
           <Panel title="Client brief">
-            <p className="tint-lavender whitespace-pre-wrap rounded-2xl p-4 text-sm leading-relaxed">{lead.brief || "No brief text."}</p>
+            <div className="tint-lavender rounded-2xl p-4">{lead.brief?.trim() ? <Formatted text={lead.brief} /> : <p className="text-sm">No brief text.</p>}</div>
           </Panel>
           <Panel title="About the lead">
             <dl className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-1">

@@ -3,18 +3,21 @@
 import { useState, useTransition } from "react";
 import { Avatar } from "@/components/ui";
 import Icon from "@/components/Icon";
+import Formatted from "@/components/Formatted";
 import { EXEC_STATUSES, STATUSES } from "@/lib/constants";
 import { updateLead } from "@/app/(crm)/actions";
 
 function useSaver(id) {
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState(null);
-  const save = (patch, label, onFail) =>
+  const save = (patch, label, onFail, onSaved) =>
     start(async () => {
       const res = await updateLead(id, patch);
       setMsg(res.ok ? { ok: true, text: `${label} saved` } : { ok: false, text: res.error });
-      if (res.ok) setTimeout(() => setMsg(null), 2500);
-      else onFail?.();
+      if (res.ok) {
+        onSaved?.();
+        setTimeout(() => setMsg(null), 2500);
+      } else onFail?.();
     });
   return { pending, msg, save };
 }
@@ -181,17 +184,70 @@ function Note({ id, field, label, initial, placeholder, rows = 4 }) {
   );
 }
 
+/** The client brief: read it like a document, the text box only opens to change it. */
+function Brief({ lead }) {
+  const [saved, setSaved] = useState(lead.brief || "");
+  const [draft, setDraft] = useState(null); // the text being edited; null = reading
+  const [all, setAll] = useState(false);
+  const { pending, msg, save } = useSaver(lead.id);
+  const long = saved.length > 900 || saved.split("\n").length > 16;
+  const editing = draft !== null || !saved.trim();
+
+  if (editing) {
+    const text = draft ?? saved;
+    return (
+      <div>
+        <label className="label" htmlFor="brief">Client brief</label>
+        <textarea
+          id="brief"
+          value={text}
+          autoFocus={draft !== null && Boolean(saved.trim())}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="What the client needs. It goes to the creative strategists when the proposal meeting is booked."
+          className={`field resize-y leading-relaxed ${saved.trim() ? "h-[65vh] min-h-[320px]" : "min-h-[200px]"}`}
+        />
+        <div className="mt-2.5 flex min-h-8 flex-wrap items-center gap-3">
+          {text !== saved && (
+            <button type="button" disabled={pending} onClick={() => save({ brief: text }, "Client brief", null, () => { setSaved(text); setDraft(null); })} className="btn-primary btn-sm">
+              {pending ? "Saving…" : "Save client brief"}
+            </button>
+          )}
+          {draft !== null && saved.trim() && (
+            <button type="button" disabled={pending} onClick={() => setDraft(null)} className="btn-ghost btn-sm">Cancel</button>
+          )}
+          {msg && <span className={`text-xs ${msg.ok ? "text-emerald-400" : "text-rose-400"}`}>{msg.text}</span>}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <span className="label mb-0!">Client brief</span>
+        <span className="flex items-center gap-3">
+          {msg && <span className="text-xs text-emerald-400">{msg.text}</span>}
+          <button type="button" onClick={() => setDraft(saved)} className="btn-ghost btn-sm">Edit</button>
+        </span>
+      </div>
+      <div className="rounded-2xl border border-line p-5">
+        <div className={long && !all ? "max-h-[420px] overflow-hidden [mask-image:linear-gradient(#000_75%,transparent)]" : ""}>
+          <Formatted text={saved} />
+        </div>
+        {long && (
+          <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="mt-3 w-full rounded-xl bg-panel-2 py-2.5 text-sm font-medium hover:bg-panel-3">
+            {all ? "Show less" : "Read full brief"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function Notes({ lead }) {
   return (
-    <div className="grid gap-5 lg:grid-cols-2">
+    <div className="flex flex-col gap-4">
       <Note id={lead.id} field="remarks" label="Remarks" initial={lead.remarks} placeholder="Call notes, follow-ups, anything the team should know…" />
-      <Note
-        id={lead.id}
-        field="brief"
-        label="Client brief"
-        initial={lead.brief}
-        placeholder="What the client needs — goes to the creative strategists when the proposal meeting is booked."
-      />
+      <Brief lead={lead} />
     </div>
   );
 }

@@ -136,7 +136,7 @@ export default function Timeline({ events }) {
               DOT[e.type] || (e.type.includes("failed") ? "bg-rose-400" : e.type.startsWith("proposal") ? "bg-fuchsia-400" : "bg-faint")
             }`}
           />
-          <div className="text-sm leading-snug text-muted">{describe(e)}</div>
+          <div className="text-sm leading-snug text-muted [overflow-wrap:anywhere]">{describe(e)}</div>
           <div className="mt-1 text-[11px] text-faint">
             {fmtDateTime(e.created_at)}
             {e.actor?.name ? ` · ${e.actor.name}` : ""}

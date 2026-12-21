@@ -91,7 +91,7 @@ export async function updateLead(id, patch) {
 
   for (const field of ["remarks", "brief"]) {
     if (field in patch) {
-      const v = str(patch[field], 10000);
+      const v = str(patch[field], 30000);
       if (v !== lead[field]) {
         changes[field] = v;
         events.push({ type: field, data: { text: v.slice(0, 280) } });
