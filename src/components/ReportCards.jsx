@@ -189,8 +189,8 @@ export function PersonCard({ p, report, day }) {
     ["No due date", open.filter((x) => !due(x))],
   ].filter(([, l]) => l.length);
   const checkers = [...new Set(t.with_manager.map((x) => x.by).filter(Boolean))];
-  const cbo = p.role === "CBO";
-  const who = cbo ? [] : [p.checkers?.lead && `team lead ${p.checkers.lead}`, p.checkers?.head && `manager ${p.checkers.head}`, p.checkers?.cbo && p.checkers.cbo !== p.checkers.head && `CBO ${p.checkers.cbo}`].filter(Boolean);
+  const cbo = ["CGO", "CBO", "COO", "Co-founder"].includes(p.role);
+  const who = cbo ? [] : [p.checkers?.lead && `team lead ${p.checkers.lead}`, p.checkers?.head && `manager ${p.checkers.head}`, p.checkers?.cbo && p.checkers.cbo !== p.checkers.head && `${p.checkers.cboTitle || "CBO"} ${p.checkers.cbo}`].filter(Boolean);
   const since = (iso) => (istDay(iso) === today ? time(iso) : date(iso));
   const when = isToday ? "today" : "that day";
 
@@ -205,7 +205,7 @@ export function PersonCard({ p, report, day }) {
 
   return (
     <article className="card flex flex-col gap-7 p-6 md:p-8">
-      <Hero name={p.name} line={[cbo ? "CBO" : p.role === "Member" ? p.team : `${p.role} · ${p.team}`, ...who].join(" · ")} said={<Said parts={said} />} />
+      <Hero name={p.name} line={[cbo ? p.role : p.role === "Member" ? p.team : `${p.role} · ${p.team}`, ...who].join(" · ")} said={<Said parts={said} />} />
       <Scoreboard
         items={[
           [`Done ${when}`, c.submitted, C.done],

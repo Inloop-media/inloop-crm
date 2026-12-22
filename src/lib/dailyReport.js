@@ -3,7 +3,7 @@
 // the page shows the same report built live. (Days saved earlier at 8 PM are rebuilt once, at midnight.) Admin sees everyone; a CBO sees the people in the groups they run.
 import { db } from "@/lib/supabase/server";
 import { CLOSED_STATUSES, STATUS_NAMES } from "@/lib/constants";
-import { headIdsOf, isOperationsGroup, ownHeadIds, runnersOf, teamLeadIdsOf } from "@/lib/groups";
+import { headIdsOf, isOperationsGroup, ownHeadIds, runnersOf, teamLeadIdsOf, titleOf } from "@/lib/groups";
 
 const IST = 330 * 60 * 1000; // +05:30
 export const LOCK_HOUR = 24; // the end of the day: 12 AM IST
@@ -17,6 +17,7 @@ export const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) && !Numb
 
 const OPEN = ["assigned", "in_progress", "revision"];
 const WITH_MANAGER = ["completed", "client_rejected"];
+const ROLES = ["CGO", "CBO", "COO", "Co-founder", "Manager", "Team lead", "Member"];
 const APPROVED = ["ready", "sent_to_client", "done"];
 
 const STATUS_WORD = { assigned: "To do", in_progress: "In progress", revision: "Revision", completed: "Sent for review", client_rejected: "Client asked for changes", ready: "Ready for client", sent_to_client: "Shared with client", done: "Approved", on_hold: "On hold" };
@@ -41,7 +42,7 @@ function describe(e, t, nameOf) {
     case "send_back":
       return `Sent ${name} back to ${nameOf[t.assignee_id] || "them"} for changes`;
     case "ready":
-      return `Passed ${name} as ready for the client`;
+      return `Approved ${name} — sent to the CBO`;
     case "share_client":
       return `Shared ${name} with the client`;
     case "approve":
@@ -86,7 +87,7 @@ export async function buildReport(day, at = Math.min(Date.now(), lockTime(day)))
   const cbos = new Set(gs.filter(isOperationsGroup).flatMap(ownHeadIds));
   const isSalesPerson = (id) => !cbos.has(id) && gs.some((g) => g.kind === "sales" && (g.group_members || []).some((m) => m.member_id === id));
   const roleOf = (id) => {
-    if (cbos.has(id)) return { role: "CBO", team: "CBOs" };
+    if (cbos.has(id)) return { role: titleOf(gs, id) || "Co-founder", team: "Co-founders" };
     const heads = gs.filter((g) => !isOperationsGroup(g) && headIdsOf(g).includes(id));
     if (heads.length) return { role: "Manager", team: heads[0].name, of: heads.map((g) => g.name) };
     const leads = gs.filter((g) => teamLeadIdsOf(g).includes(id));
@@ -101,7 +102,7 @@ export async function buildReport(day, at = Math.min(Date.now(), lockTime(day)))
     if (!g) return {};
     const lead = teamLeadIdsOf(g).find((x) => x !== id);
     const head = headIdsOf(g).find((x) => x !== id);
-    return { lead: lead ? nameOf[lead] : "", head: head ? nameOf[head] : "", cbo: g.owner_id && g.owner_id !== id ? nameOf[g.owner_id] : "" };
+    return { lead: lead ? nameOf[lead] : "", head: head ? nameOf[head] : "", cbo: g.owner_id && g.owner_id !== id ? nameOf[g.owner_id] : "", cboTitle: titleOf(gs, g.owner_id) };
   };
 
   const brief = (t) => ({
@@ -156,7 +157,7 @@ export async function buildReport(day, at = Math.min(Date.now(), lockTime(day)))
         tasks: Object.fromEntries(Object.entries(list).map(([k, v]) => [k, v.map(brief)])),
       };
     })
-    .sort((a, b) => a.team.localeCompare(b.team) || ["CBO", "Manager", "Team lead", "Member"].indexOf(a.role) - ["CBO", "Manager", "Team lead", "Member"].indexOf(b.role) || a.name.localeCompare(b.name));
+    .sort((a, b) => a.team.localeCompare(b.team) || ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name));
 
   // Who each CBO sees: everyone in the groups they run (and themselves)
   const scope = {};

@@ -13,7 +13,7 @@ const scopeLeads = (query, me, column = "assigned_to") =>
   isSalesHead(me) ? query.or(`${column}.in.(${ownerIds(me).join(",")}),${column}.is.null`) : query.in(column, ownerIds(me));
 
 const CARD_FIELDS =
-  "id, code, lead_no, first_name, last_name, email, phone, brand, service, budget, location, status, assigned_to, assigned_at, created_at, updated_at, follow_up_at, follow_up_note";
+  "id, code, lead_no, first_name, last_name, email, phone, brand, service, source, budget, location, status, assigned_to, assigned_at, created_at, updated_at, follow_up_at, follow_up_note";
 
 // PostgREST filter syntax uses , ( ) — strip them (and wildcards) from search text
 const clean = (q) => String(q || "").replace(/[%*,()\\:]/g, " ").trim().slice(0, 80);

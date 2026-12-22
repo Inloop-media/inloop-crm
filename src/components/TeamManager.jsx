@@ -11,7 +11,7 @@ import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
 import GroupPeople from "@/components/GroupPeople";
 import { addGuest, addMember, createGroup, updateGroup, updateGuest, updateMember } from "@/app/(crm)/actions";
-import { operationsHeadIds, sortGroups } from "@/lib/groups";
+import { operationsHeadIds, sortGroups, titleOf } from "@/lib/groups";
 import { GROUP_KINDS, ROLES, UPDATE_EVENTS } from "@/lib/constants";
 
 const KIND_TONE = {
@@ -441,7 +441,7 @@ function Groups({ groups, members, opsHeads }) {
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-2xl text-[12.5px] leading-relaxed text-muted">
-          What someone can do comes from their groups — one person can be in many. The CBO group comes under Admin; every other group comes under one CBO, who manages it if it has no manager of its own.
+          What someone can do comes from their groups — one person can be in many. The co-founders&apos; group comes under Admin; every other group comes under one co-founder, who manages it if it has no manager of its own.
         </p>
         <button onClick={() => setAdding(true)} className="btn-primary btn-sm">
           <Icon name="plus" size={13} /> New group
@@ -517,7 +517,7 @@ function Guests({ guests }) {
 export default function TeamManager({ members, groups: raw, guests = [], meId }) {
   const groups = sortGroups(raw);
   const name = Object.fromEntries(members.map((m) => [m.id, m.name]));
-  const opsHeads = operationsHeadIds(groups).filter((id) => name[id]).map((id) => ({ id, name: name[id] }));
+  const opsHeads = operationsHeadIds(groups).filter((id) => name[id]).map((id) => ({ id, name: name[id], title: titleOf(groups, id) }));
   const hash = useHash();
   const tab = hash === "#groups" ? "groups" : hash === "#guests" ? "guests" : "people";
   const tabs = [

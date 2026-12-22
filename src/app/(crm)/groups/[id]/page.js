@@ -14,7 +14,7 @@ import { listLeads } from "@/lib/leads";
 import { listMakers, listTasks } from "@/lib/tasks";
 import { db } from "@/lib/supabase/server";
 import { canEditGroup, canSeeAllLeads } from "@/lib/permissions";
-import { headIdsOf, operationsHeadIds, ownHeadIds, runsGroup, teamLeadIdsOf } from "@/lib/groups";
+import { headIdsOf, operationsHeadIds, ownHeadIds, runsGroup, teamLeadIdsOf, titleOf } from "@/lib/groups";
 import { CLOSED_STATUSES, GROUP_KINDS, OPEN_TASK, byPriority } from "@/lib/constants";
 import { fullName } from "@/lib/format";
 
@@ -45,11 +45,11 @@ export default async function GroupPage({ params }) {
   ]);
   const nameOf = Object.fromEntries((people_ || []).map((m) => [m.id, m.name]));
   const heads = headIdsOf(group).map((h) => nameOf[h]).filter(Boolean);
-  const head = heads.length ? { name: `${heads.join(", ")}${ownHeadIds(group).length ? "" : " (CBO)"}` } : null;
+  const head = heads.length ? { name: `${heads.join(", ")}${ownHeadIds(group).length ? "" : ` (${titleOf(allGroups, group.owner_id) || "co-founder"})`}` } : null;
   const leadIds = teamLeadIdsOf(group);
   const editable = canEditGroup(me, group);
   const everyone = (people_ || []).filter((m) => m.active).map((m) => ({ id: m.id, name: m.name }));
-  const opsHeads = operationsHeadIds(allGroups || []).filter((h) => nameOf[h]).map((h) => ({ id: h, name: nameOf[h] }));
+  const opsHeads = operationsHeadIds(allGroups || []).filter((h) => nameOf[h]).map((h) => ({ id: h, name: nameOf[h], title: titleOf(allGroups, h) }));
   const groupMembers = (group.group_members || []).map((g) => g.member).filter(Boolean);
   const peopleBox = editable ? (
     <div className="card p-4">

@@ -16,7 +16,7 @@ import FileThumb from "@/components/FileThumb";
 import { getBrand } from "@/lib/brands";
 import { listMakers, listTasks } from "@/lib/tasks";
 import { db } from "@/lib/supabase/server";
-import { canAssignTasks, canEditCalendar, canOnboard, canSeeBrands, canLockCalendar, canDeleteCalendar, canSetPlan } from "@/lib/permissions";
+import { canAssignTasks, canEditCalendar, canOnboard, canSeeBrands, canLockCalendar, canDeleteCalendar, canSetPlan, reviewRights } from "@/lib/permissions";
 import { OPEN_TASK, taskKindLabel } from "@/lib/constants";
 import { fmtDay } from "@/lib/format";
 import { mediaLinks } from "@/lib/media";
@@ -129,7 +129,7 @@ export default async function BrandPage({ params, searchParams }) {
         {current === "tasks" &&
           (active ? (
             tasks.length ? (
-              <TaskBoard tasks={tasks} showBrand={false} />
+              <TaskBoard tasks={tasks} showBrand={false} rights={reviewRights(me)} />
             ) : (
               <div className="card">
                 <Empty icon="tasks">No tasks for {brand.name} yet. {canAssignTasks(me) ? "Use New task, or assign posts from the Calendar tab." : ""}</Empty>

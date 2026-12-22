@@ -16,16 +16,17 @@ import { filterHref, filterTasks } from "@/lib/taskFilters";
  * extra      more controls for the filter row (e.g. My team / Everyone)
  * showList   false on the board view: just the filters
  * checkRow   (task) => a richer row for the To check tab (e.g. with Approve / Send back on the dashboard)
+ * shares     the CBO: approved work waiting to be shared comes right after To check, open, with the same rich rows
  * member     the person doing the work: Do now / Coming up / Waiting / Completed, with Start / Upload on each row
  *
  * Every group is a fold-open table (?show=<group> opens just that one, e.g. from a dashboard link).
  */
-export default function TaskDesk({ me, sp = {}, base = "/tasks", all, active = [], head = false, lead = false, member = false, keep = {}, extra = null, showList = true, checkRow = null }) {
-  const f = filterTasks({ all, sp, me, active, lead, member });
+export default function TaskDesk({ me, sp = {}, base = "/tasks", all, active = [], head = false, lead = false, member = false, keep = {}, extra = null, showList = true, checkRow = null, shares = false }) {
+  const f = filterTasks({ all, sp, me, active, lead, member, shares });
   const href = (o) => filterHref(base, f, sp, keep, o);
   const { pick } = f;
   // Admin, CBOs and managers start with only "To check" open. A search opens the working groups, so its matches show.
-  const startOpen = sp.show ? [sp.show] : member ? ["now", "next"] : head && !f.q ? ["check"] : ["check", "late", "todo", "progress", "revision"];
+  const startOpen = sp.show ? [sp.show] : member ? ["now", "next"] : head && !f.q ? ["check", ...(shares ? ["ready"] : [])] : ["check", "late", "todo", "progress", "revision"];
   const controls = (
     <>
       <FilterPills
@@ -114,7 +115,7 @@ export default function TaskDesk({ me, sp = {}, base = "/tasks", all, active = [
                 open={startOpen}
                 mine={member}
                 showBrand={!f.brand}
-                row={checkRow ? (t, key) => key === "check" && checkRow(t) : null}
+                row={checkRow ? (t, key) => (key === "check" || (shares && key === "ready")) && checkRow(t) : null}
                 action={member ? (t) => <NextStep t={t} /> : null}
                 limit={f.q ? 200 : 8}
               />

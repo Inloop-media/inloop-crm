@@ -16,7 +16,7 @@ async function me() {
 /** Add a note to my list. */
 export async function addNote(text) {
   const m = await me();
-  if (!m) return { ok: false, error: "Notes are for admin and the CBOs." };
+  if (!m) return { ok: false, error: "Notes are for admin and the co-founders." };
   const t = String(text ?? "").trim().slice(0, 1000);
   if (!t) return { ok: false, error: "Write the note first." };
   const { data, error } = await db().from("my_notes").insert({ member_id: m.id, text: t }).select("id, text, done, created_at").single();

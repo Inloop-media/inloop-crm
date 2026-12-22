@@ -64,7 +64,7 @@ function Brands({ tasks, brands, boardHref }) {
  */
 
 /** A finished task waiting for the head: preview of the work + Approve / Send back right there. */
-export function ReviewRow({ t, files = [] }) {
+export function ReviewRow({ t, files = [], rights }) {
   const f = files;
   return (
     <li key={t.id} className="flex flex-col gap-3 border-b border-line py-3.5 last:border-0 sm:flex-row sm:items-center">
@@ -82,13 +82,13 @@ export function ReviewRow({ t, files = [] }) {
         </span>
       </Link>
       <div className="shrink-0">
-        <ReviewButtons task={t} />
+        <ReviewButtons task={t} rights={rights} />
       </div>
     </li>
   );
 }
 
-export default function HeadHome({ tasks, brands = [], files = {}, boardHref = "/tasks", side = null, desk = null }) {
+export default function HeadHome({ tasks, brands = [], files = {}, boardHref = "/tasks", side = null, desk = null, rights }) {
   const today = dayKey(now());
   const review = tasks.filter((t) => ["completed", "client_rejected"].includes(t.status) && !t.with_lead).sort((a, b) => (a.updated_at || "").localeCompare(b.updated_at || ""));
   const overdue = tasks.filter(late).sort((a, b) => a.due_at.localeCompare(b.due_at));
@@ -146,7 +146,7 @@ export default function HeadHome({ tasks, brands = [], files = {}, boardHref = "
                 <Block title="To check" count={review.length} empty="All checked. Finished work shows up here.">
                   <ul className="mt-1">
                     {review.map((t) => {
-                      return <ReviewRow key={t.id} t={t} files={files[t.id] || []} />;
+                      return <ReviewRow key={t.id} t={t} files={files[t.id] || []} rights={rights} />;
                     })}
                   </ul>
                 </Block>

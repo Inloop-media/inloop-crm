@@ -65,7 +65,7 @@ export async function seenRequirement(id) {
 export async function makeRequirementTask(id, input = {}) {
   const me = await requireMember();
   if (!isUuid(id)) return { ok: false, error: "Invalid request." };
-  if (!canAssignTasks(me)) return { ok: false, error: "Only managers and CBOs give tasks." };
+  if (!canAssignTasks(me)) return { ok: false, error: "Only managers and co-founders give tasks." };
   const { data: r } = await db().from("requirements").select("*").eq("id", id).maybeSingle();
   if (!r) return { ok: false, error: "Requirement not found." };
   if (r.to_id !== me.id && me.role !== "admin") return { ok: false, error: "Only the person it was sent to can make it a task." };

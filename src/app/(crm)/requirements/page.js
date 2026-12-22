@@ -32,7 +32,7 @@ export default async function RequirementsPage({ searchParams }) {
     <div className="page">
       <PageTop
         title="Requirements"
-        sub="Need something to do your work? Ask your team lead — or your CBO when they're off — and track it till it's done."
+        sub="Need something to do your work? Ask your team lead — or the co-founder you come under when they're off — and track it till it's done."
         right={to.length > 0 && <NewRequirement recipients={to} />}
       />
       <div className="rise mb-4 flex flex-wrap items-center gap-2">

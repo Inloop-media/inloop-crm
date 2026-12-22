@@ -18,7 +18,7 @@ const MISSING = "Run migration 030_announcements.sql in Supabase first.";
 /** Where to upload a photo / PDF for an announcement (signed upload link). */
 export async function announcementUploadUrl(name, size) {
   const me = await requireMember();
-  if (!canAnnounce(me)) return { ok: false, error: "Only admin and the CBOs post announcements." };
+  if (!canAnnounce(me)) return { ok: false, error: "Only admin and the co-founders post announcements." };
   if (!(size > 0) || size > MAX) return { ok: false, error: "Attach a file under 25 MB — or paste a Google Drive link instead." };
   const safe = safeFileName(name);
   const path = `announcements/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
@@ -30,7 +30,7 @@ export async function announcementUploadUrl(name, size) {
 /** Post an announcement: saved, pushed to every active team member's phone, and it pops up in their CRM. */
 export async function postAnnouncement(input) {
   const me = await requireMember();
-  if (!canAnnounce(me)) return { ok: false, error: "Only admin and the CBOs post announcements." };
+  if (!canAnnounce(me)) return { ok: false, error: "Only admin and the co-founders post announcements." };
   const title = str(input?.title, 140);
   const body = str(input?.body, 5000);
   const link = str(input?.link, 2000);

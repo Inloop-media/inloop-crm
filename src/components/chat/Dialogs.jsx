@@ -89,7 +89,7 @@ export function NewChannel({ onClose, onDone }) {
   }, []);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   return (
-    <Modal title="New channel" sub="Channels are where a team, a brand or a project talks. Admins and CBOs make them." onClose={onClose} wide>
+    <Modal title="New channel" sub="Channels are where a team, a brand or a project talks. Admins and co-founders make them." onClose={onClose} wide>
       <form
         className="flex flex-col gap-4"
         onSubmit={async (e) => {

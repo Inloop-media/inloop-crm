@@ -37,7 +37,7 @@ export const ROLES = [
 export const GROUP_KINDS = [
   { id: "sales", label: "Sales executives", help: "Add and run their own leads end to end: calls, discovery, proposal meeting, Won or Lost" },
   { id: "strategy", label: "Creative strategists", help: "See shared briefs, pick one up and upload the documents the proposal needs" },
-  { id: "execution", label: "CBO", help: "Chief Business Officers: see every brand, make groups under themselves, pick their heads and team leads, assign and review work" },
+  { id: "execution", label: "Co-founders", help: "The CGO (sales), CBO (brand) and COO (operations): see every brand, make groups under themselves, pick their heads and team leads, assign and review work" },
   { id: "design", label: "Designers", help: "Get design tasks (posts, carousels, stories) and deliver them" },
   { id: "development", label: "Developers", help: "Get website / development tasks and deliver them" },
   { id: "video", label: "Video editors", help: "Get reels and video tasks and deliver them" },
@@ -167,7 +167,7 @@ export const RAW_WHAT = [
   ["shoot", "A shoot"],
 ];
 
-/** For now the client dashboard is paused: a CBO shares approved work with the client by hand. */
+/** For now the client dashboard is paused: the CBO shares approved work with the client by hand. */
 export const CLIENT_PORTAL_REVIEW = false;
 
 export const TASK_STATUSES = {

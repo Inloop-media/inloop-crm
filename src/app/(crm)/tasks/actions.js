@@ -10,7 +10,7 @@ import { pingLive } from "@/lib/live";
 import { canAssignTo, canEditFeedback, getTask, logTask, notifyTask, productionPeople, sharerIds, taskAudience, TASK_FIELDS, withLeadFlags } from "@/lib/tasks";
 import { BRIEF_MAX, MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, RAW_WHAT, TASK_KINDS, TASK_STATUSES, taskKindLabel, tooLong } from "@/lib/constants";
 import { askTargets, asksOf } from "@/lib/updateAsks";
-import { canAskUpdate, canAssignTasks, canPostContent, canReopenTask, canReviewTask, canSeeCalendar, isOpsHead } from "@/lib/permissions";
+import { canAskUpdate, canAssignTasks, canPostContent, canReopenTask, canFinish, canReviewTask, canSeeCalendar, isOpsHead, reviewRights } from "@/lib/permissions";
 import { postingKit, queuePosting } from "@/lib/posting";
 import { campaignOf } from "@/lib/campaigns";
 import { closeRequirementFromTask, requirementAudience } from "@/lib/requirements";
@@ -54,6 +54,12 @@ async function forwarderOf(taskId) {
 /** Who checks the finished work: the forwarder if it was passed on, else whoever assigned it. */
 async function reviewerOf(task) {
   return (await forwarderOf(task.id)) || task.assigned_by;
+}
+
+/** Who approved the work last (it went to the CBO), or null. */
+async function approverOf(taskId) {
+  const { data } = await db().from("task_events").select("actor_id").eq("task_id", taskId).eq("type", "ready").order("created_at", { ascending: false }).limit(1);
+  return data?.[0]?.actor_id || null;
 }
 
 async function loadTask(id) {
@@ -290,12 +296,14 @@ export async function deleteTask(id) {
 
 /**
  * The head's moves after the employee marks a task Completed, and after the client's answer:
- *   send_back      completed → revision (feedback goes to the employee)
- *   share_client   completed → with the client for approval
- *   approve        completed → done (internal work that needs no client approval)
+ *   ready          completed → ready: approved, now with the CBO to share with the client
+ *   send_back      completed → revision (feedback goes to the employee); ready → revision (the CBO)
+ *   share_client   completed / ready → with the client for approval (the CBO)
+ *   approve        completed → done (internal work that needs no client approval; not the COO)
  *   client_ok      with client → done (until the client dashboard is live, the team records the answer)
  *   client_changes with client → client asked for changes (feedback)
  *   reassign       client asked for changes / completed → revision, to the same or another person
+ * Only the CBO and admin deal with the client (reviewRights in lib/permissions).
  */
 export async function reviewTask(id, action, { feedback = "", assignee_id, due_at } = {}) {
   const me = await requireMember();
@@ -304,6 +312,9 @@ export async function reviewTask(id, action, { feedback = "", assignee_id, due_a
   const now = new Date().toISOString();
   const note = str(feedback, 4000);
   const from = task.status;
+  const rights = reviewRights(me);
+  if (["share_client", "client_ok", "client_changes"].includes(action) && !rights.share) return { ok: false, error: "Only the CBO shares work with the client — approve it and it goes to them." };
+  if (action === "approve" && !canFinish(rights, task)) return { ok: false, error: "Approve it and send it to the CBO — they share it with the client." };
   let changes;
   let notify = null;
   let alsoNotify = null;
@@ -321,21 +332,24 @@ export async function reviewTask(id, action, { feedback = "", assignee_id, due_a
 
   switch (action) {
     case "send_back":
-      if (from !== "completed") return { ok: false, error: "Only completed work can be sent back." };
+      if (!["completed", "ready"].includes(from)) return { ok: false, error: "Only completed work can be sent back." };
+      if (from === "ready" && !rights.share) return { ok: false, error: "It's approved and with the CBO now — ask them to send it back." };
       if (!note) return { ok: false, error: "Tell them what to change." };
-      changes = { status: "revision", revision: task.revision + 1, feedback: note, ...newDue() };
+      changes = { ...clientRevision(), ...newDue() };
       notify = { to: [task.assignee_id], title: "Revision needed", body: note.slice(0, 140) };
+      // Whoever approved it hears that the CBO wants changes
+      if (from === "ready") alsoNotify = { to: [await approverOf(id)].filter((x) => x && x !== me.id && x !== task.assignee_id), title: `↩️ ${me.name.split(" ")[0]} sent it back`, body: note.slice(0, 140) };
       break;
     case "ready":
-      // The team lead approved it — a CBO shares it with the client by hand
+      // Approved (Krrish) — now the CBO (Udit) shares it with the client by hand, or sends it back
       if (from !== "completed") return { ok: false, error: "Only completed work can be approved." };
       changes = { status: "ready", feedback: "" };
-      notify = { to: [task.assignee_id], title: "Approved", body: "Approved — it goes to the client next." };
-      alsoNotify = { to: (await sharerIds()).filter((x) => x !== me.id && x !== task.assignee_id), title: "✅ Ready to share with the client", body: `${me.name.split(" ")[0]} approved it · ${task.brand?.name || ""} — download and share it.` };
+      notify = { to: [task.assignee_id], title: "Approved", body: "Approved — the CBO shares it with the client next." };
+      alsoNotify = { to: (await sharerIds()).filter((x) => x !== me.id && x !== task.assignee_id), title: `✅ ${me.name.split(" ")[0]} approved`, body: `${task.brand?.name ? `${task.brand.name} · ` : ""}Share it with the client, or send it back.` };
       break;
     case "share_client":
       // Shared with the client (by hand, on WhatsApp / mail)
-      if (!["completed", "ready"].includes(from)) return { ok: false, error: "Approve the work first." };
+      if (!["completed", "ready"].includes(from)) return { ok: false, error: "It has to be finished first." };
       changes = { status: "sent_to_client", feedback: "" };
       break;
     case "approve":
@@ -394,7 +408,7 @@ export async function reviewTask(id, action, { feedback = "", assignee_id, due_a
   if (alsoNotify?.to?.length) after(() => notifyTask(alsoNotify.to, task, alsoNotify.title, alsoNotify.body));
   // Passed down a chain (Udit → Krish → Kumkum): once approved, it comes back to whoever gave it first
   const assigner = task.assigned_by;
-  if (assigner && assigner !== me.id && assigner !== task.assignee_id && ["done", "ready", "sent_to_client"].includes(changes.status || "")) {
+  if (assigner && assigner !== me.id && assigner !== task.assignee_id && !(alsoNotify?.to || []).includes(assigner) && ["done", "ready", "sent_to_client"].includes(changes.status || "")) {
     const fwd = await forwarderOf(task.id);
     if (fwd && fwd !== assigner) {
       const first = me.name.split(" ")[0];
@@ -432,7 +446,7 @@ export async function reopenTask(id, reason, due_at = "") {
   const me = await requireMember();
   const task = await loadTask(id);
   if (!task) return { ok: false, error: "Task not found." };
-  if (!canReopenTask(me, task)) return { ok: false, error: "Only admin or the CBO over this team can reopen it." };
+  if (!canReopenTask(me, task)) return { ok: false, error: "Only admin or the co-founder over this team can reopen it." };
   if (task.status !== "done") return { ok: false, error: "Only an approved task can be reopened." };
   const note = str(reason, 4000);
   if (!note) return { ok: false, error: "Say why it's being reopened." };
@@ -458,7 +472,7 @@ export async function reopenTask(id, reason, due_at = "") {
 /** A new campaign under a brand: managers, CBOs and admin. */
 export async function createCampaign(brandId, input) {
   const me = await requireMember();
-  if (!canAssignTasks(me)) return { ok: false, error: "Only managers, CBOs and admin make campaigns." };
+  if (!canAssignTasks(me)) return { ok: false, error: "Only managers, co-founders and admin make campaigns." };
   const brand = await getBrand(brandId);
   if (!brand) return { ok: false, error: "Brand not found." };
   const name = str(input?.name, 120);
@@ -474,7 +488,7 @@ export async function createCampaign(brandId, input) {
 /** Rename a campaign or mark it done / active again. */
 export async function updateCampaign(id, patch) {
   const me = await requireMember();
-  if (!canAssignTasks(me)) return { ok: false, error: "Only managers, CBOs and admin change campaigns." };
+  if (!canAssignTasks(me)) return { ok: false, error: "Only managers, co-founders and admin change campaigns." };
   const changes = {};
   if ("name" in patch) {
     const name = str(patch.name, 120);
@@ -597,7 +611,7 @@ export async function askUpdate(id, toId, text) {
   if (!task) return { ok: false, error: "Task not found." };
   // A shoot: the designer / editor waiting on it can ask Production too (from their task's Raw card)
   const waiting = task.kind === "shoot" && task.for_task_id ? (await loadTask(task.for_task_id))?.assignee_id === me.id : false;
-  if (!canAskUpdate(me) && !(task.kind === "shoot" && canAssignTasks(me)) && !waiting) return { ok: false, error: "Only admin and the CBOs ask for updates." };
+  if (!canAskUpdate(me) && !(task.kind === "shoot" && canAssignTasks(me)) && !waiting) return { ok: false, error: "Only admin and the co-founders ask for updates." };
   if (task.status === "done") return { ok: false, error: "This task is already done." };
   const to = (await askTargets(task, me.id)).find((t) => t.id === toId);
   if (!to) return { ok: false, error: "Pick who to ask." };
@@ -835,7 +849,7 @@ export async function markPosted(itemId, url = "") {
  */
 export async function unmarkPosted(itemId, reason = "") {
   const me = await requireMember();
-  if (!canUndoPost(me)) return { ok: false, error: "Only admin and the CBOs can undo a post." };
+  if (!canUndoPost(me)) return { ok: false, error: "Only admin and the co-founders can undo a post." };
   const why = str(reason, 1000);
   if (why.length < 3) return { ok: false, error: "Write why it's being undone — the Social Media team sees this." };
   const kit = isUuid(itemId) ? await postingKit(itemId) : null;
@@ -868,7 +882,7 @@ export async function editFeedback(id, text) {
   const me = await requireMember();
   const task = await getTask(me, id);
   if (!task) return { ok: false, error: "Task not found." };
-  if (!canEditFeedback(me, task)) return { ok: false, error: "Only admin, the CBOs and whoever sent it back can edit this." };
+  if (!canEditFeedback(me, task)) return { ok: false, error: "Only admin, the co-founders and whoever sent it back can edit this." };
   if (tooLong(text)) return { ok: false, error: tooLong(text, "note") };
   const note = str(text, BRIEF_MAX);
   if (!note) return { ok: false, error: "Write what to change." };

@@ -41,18 +41,24 @@ export default async function LeadsPage({ searchParams }) {
   const all = canSeeAllLeads(me);
   const head = isSalesHead(me);
 
-  const [base, members] = await Promise.all([listLeads(me, view === "team" ? {} : { q, owner, service }), listMembers()]);
+  const [found, members] = await Promise.all([listLeads(me, view === "team" ? {} : { q, owner, service }), listMembers()]);
   const owners = Object.fromEntries(members.map((m) => [m.id, m.name]));
   const now = nowMs();
 
+  // Where leads come from, with how many (after search / owner / service). Website is always in the list, even at 0
+  const bySource = found.reduce((n, l) => ({ ...n, [l.source || "manual"]: (n[l.source || "manual"] || 0) + 1 }), { website: 0 });
+  const sources = Object.entries(bySource).sort((a, b) => (b[0] === "website") - (a[0] === "website") || b[1] - a[1]);
+  const source = view !== "team" && Object.hasOwn(bySource, sp.source || "") ? sp.source : "";
+  const base = source ? found.filter((l) => (l.source || "manual") === source) : found;
+
   // Links keep the other filters; o overrides
   const href = (o = {}) => {
-    const p = new URLSearchParams({ ...(view !== "list" && { view }), ...(q && { q }), ...(owner && { owner }), ...(service && { service }), ...(stage && { stage }), ...(status && { status }), ...(follow && { follow }), ...(view === "team" && period !== "month" && { period }), ...o });
+    const p = new URLSearchParams({ ...(view !== "list" && { view }), ...(q && { q }), ...(owner && { owner }), ...(service && { service }), ...(source && { source }), ...(stage && { stage }), ...(status && { status }), ...(follow && { follow }), ...(view === "team" && period !== "month" && { period }), ...o });
     for (const [k, v] of [...p]) if (!v) p.delete(k);
     return `/leads${p.size ? `?${p}` : ""}`;
   };
 
-  // Counts for the chips come from the search / owner / service filters only
+  // Counts for the chips come from the search / owner / service / source filters only
   const stageOf = (l) => STAGE_GROUPS.find((g) => g.statuses.includes(l.status))?.id;
   const buckets = Object.fromEntries(FOLLOW_BUCKETS.map((b) => [b.id, base.filter((l) => followBucket(l, now) === b.id).length]));
   const leads = base.filter((l) => (!stage || stageOf(l) === stage) && (!status || l.status === status) && (!follow || followBucket(l, now) === follow));
@@ -114,7 +120,7 @@ export default async function LeadsPage({ searchParams }) {
           </div>
           <div className="rise mb-4">
             <Suspense>
-              <LeadsToolbar members={members.filter((m) => m.active && m.groups.some((g) => g.kind === "sales") && (all || salesTeam(me).includes(m.id)))} showOwner={all || head} statuses={STATUS_NAMES} showStatus={view === "list"} />
+              <LeadsToolbar members={members.filter((m) => m.active && m.groups.some((g) => g.kind === "sales") && (all || salesTeam(me).includes(m.id)))} showOwner={all || head} statuses={STATUS_NAMES} showStatus={view === "list"} sources={sources} total={found.length} />
             </Suspense>
           </div>
           {view === "list" ? <LeadList leads={leads} owners={owners} touches={touches} now={now} /> : <Board leads={leads} owners={owners} allowed={statusOptions(me)} />}

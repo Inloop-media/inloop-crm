@@ -37,7 +37,7 @@ export const EVENT = {
   feedback_edited: () => "edited the “What to change” note",
   lead_ok: () => "checked it — sent to the manager",
   share_client: () => "shared it with the client",
-  ready: () => "approved it — ready for the client",
+  ready: () => "approved it — sent to the CBO to share",
   approve: () => "approved it",
   client_ok: () => "marked it approved by the client",
   client_changes: () => "sent it back — the client asked for changes",
@@ -233,8 +233,9 @@ function Card({ title, sub, children, className = "" }) {
  *   mine    the viewer is doing this task
  *   admin   can step in for anyone: the team lead's check, or the person doing it
  *   people  who it can be given to (for heads)
+ *   rights  what the viewer can do with finished work (reviewRights)
  */
-export default function TaskView({ task, head, mine, leadCheck = false, ask = { targets: [], list: [], mine: null }, admin = false, people = [], editFeedback = false, crew = [], canReopen = false, campaigns = [] }) {
+export default function TaskView({ task, head, mine, leadCheck = false, ask = { targets: [], list: [], mine: null }, admin = false, people = [], editFeedback = false, crew = [], canReopen = false, campaigns = [], rights = { share: false, final: false } }) {
   // Files sent with the latest "send back" show with what to change; the rest are the brief's
   const backAt = task.events.find((e) => ["send_back", "client_changes", "reassign"].includes(e.type))?.created_at || "";
   const isFeedbackFile = (f) => f.role === "reference" && task.revision > 0 && f.revision === task.revision && backAt && Date.parse(f.created_at) >= Date.parse(backAt);
@@ -434,8 +435,8 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
               {leadCheck && <LeadReviewPanel task={task} />}
               {admin && !mine && !leadCheck && task.with_lead && <p className="rounded-xl bg-amber-500/10 px-3 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">The team lead hasn&apos;t checked this yet. You can decide for them — they&apos;ll be told.</p>}
               {head && !admin && !mine && !leadCheck && task.with_lead && <p className="rounded-xl bg-panel-2 px-3 py-2.5 text-center text-[12.5px] text-muted">With the team lead for a check first — it comes to your To check once they approve.</p>}
-              {head && !mine && !leadCheck && (admin || !task.with_lead) && task.status !== "on_hold" && <ReviewPanel task={task} people={people} />}
-              {head && mine && ["completed", "ready", "client_rejected", "sent_to_client"].includes(task.status) && <ReviewPanel task={task} people={people} />}
+              {head && !mine && !leadCheck && (admin || !task.with_lead) && task.status !== "on_hold" && <ReviewPanel task={task} people={people} rights={rights} />}
+              {head && mine && ["completed", "ready", "client_rejected", "sent_to_client"].includes(task.status) && <ReviewPanel task={task} people={people} rights={rights} />}
               {canReopen && task.status === "done" && <ReopenPanel task={task} />}
               {mine && waitingRaw.length > 0 && (
                 <p className="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">

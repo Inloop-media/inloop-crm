@@ -4,7 +4,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Icon from "@/components/Icon";
 import { SERVICES, STATUS_NAMES } from "@/lib/constants";
 
-export default function LeadsToolbar({ members, showOwner, statuses = STATUS_NAMES, showStatus = true }) {
+const NAMES = { manual: "Added by hand", existing: "Existing client", linkedin: "LinkedIn", rera: "RERA", meta_ads: "Meta ads", google_maps: "Google Maps" };
+const sourceName = (s) => NAMES[s] || s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ");
+
+export default function LeadsToolbar({ members, showOwner, statuses = STATUS_NAMES, showStatus = true, sources = [], total = 0 }) {
   const router = useRouter();
   const params = useSearchParams();
 
@@ -47,6 +50,15 @@ export default function LeadsToolbar({ members, showOwner, statuses = STATUS_NAM
         <option value="">All services</option>
         {SERVICES.filter((s) => !s.startsWith("Not sure")).map((s) => (
           <option key={s}>{s}</option>
+        ))}
+      </select>
+
+      <select aria-label="Where the lead came from" value={params.get("source") || ""} onChange={(e) => go("source", e.target.value)} className="field w-auto rounded-full border-transparent py-2.5 shadow-[var(--card-shadow)]">
+        <option value="">All sources · {total}</option>
+        {sources.map(([s, n]) => (
+          <option key={s} value={s}>
+            {sourceName(s)} · {n}
+          </option>
         ))}
       </select>
 

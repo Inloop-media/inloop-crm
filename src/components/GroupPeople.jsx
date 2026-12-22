@@ -52,6 +52,7 @@ export default function GroupPeople({ group, members, everyone, opsHeads = [], a
       setError(r.ok ? "" : r.error);
     });
   const name = Object.fromEntries([...everyone, ...members, ...opsHeads].map((m) => [m.id, m.name]));
+  const titles = Object.fromEntries(opsHeads.map((m) => [m.id, m.title]));
   const heads = ownHeadIds(group);
   const leads = teamLeadIdsOf(group);
   const active = members.filter((m) => m.active !== false);
@@ -75,7 +76,7 @@ export default function GroupPeople({ group, members, everyone, opsHeads = [], a
                 <option value="">Admin</option>
                 {opsHeads.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name}
+                    {m.name}{m.title ? ` · ${m.title}` : ""}
                   </option>
                 ))}
               </select>
@@ -83,18 +84,18 @@ export default function GroupPeople({ group, members, everyone, opsHeads = [], a
               <span className="text-sm">{owner || "Admin"}</span>
             )}
           </div>
-          {admin && !opsHeads.length && <p className="mt-1 text-[11px] text-faint">Make the CBO group and add the CBOs first.</p>}
+          {admin && !opsHeads.length && <p className="mt-1 text-[11px] text-faint">Make the co-founders&apos; group and add them first.</p>}
         </div>
       )}
 
       <div className="rounded-2xl bg-panel-2 px-3 py-2.5">
-        <div className="mb-2 text-xs font-medium text-muted">{ops ? "CBOs" : "Managers"}</div>
+        <div className="mb-2 text-xs font-medium text-muted">{ops ? "Co-founders" : "Managers"}</div>
         <div className="flex flex-wrap items-center gap-1.5">
           {heads.map((id) => (
-            <Chip key={id} name={name[id] || "Someone"} disabled={pending} onRemove={() => change({ head_ids: heads.filter((x) => x !== id) })} />
+            <Chip key={id} name={`${name[id] || "Someone"}${ops && titles[id] ? ` · ${titles[id]}` : ""}`} disabled={pending} onRemove={() => change({ head_ids: heads.filter((x) => x !== id) })} />
           ))}
-          {!heads.length && <span className="text-[12.5px] text-faint">{owner ? `None —  (CBO) manages it` : "No manager yet"}</span>}
-          <AddSelect label={ops ? "+ Add CBO" : "+ Add manager"} disabled={pending} options={everyone.filter((m) => !heads.includes(m.id))} onPick={(id) => change({ head_ids: [...heads, id] })} />
+          {!heads.length && <span className="text-[12.5px] text-faint">{owner ? `None — ${owner}${titles[group.owner_id] ? ` (${titles[group.owner_id]})` : ""} manages it` : "No manager yet"}</span>}
+          <AddSelect label={ops ? "+ Add co-founder" : "+ Add manager"} disabled={pending} options={everyone.filter((m) => !heads.includes(m.id))} onPick={(id) => change({ head_ids: [...heads, id] })} />
         </div>
       </div>
 
@@ -121,7 +122,7 @@ export default function GroupPeople({ group, members, everyone, opsHeads = [], a
                 <Avatar name={m.name} size={24} />
                 <span className="min-w-0 flex-1 truncate">
                   {m.name}
-                  {heads.includes(m.id) && <span className="ml-1.5 rounded-full bg-panel-2 px-1.5 py-0.5 text-[10px] font-medium text-muted">{ops ? "CBO" : "Manager"}</span>}
+                  {heads.includes(m.id) && <span className="ml-1.5 rounded-full bg-panel-2 px-1.5 py-0.5 text-[10px] font-medium text-muted">{ops ? titles[m.id] || "Co-founder" : "Manager"}</span>}
                   {leads.includes(m.id) && <span className="ml-1.5 rounded-full bg-brand/12 px-1.5 py-0.5 text-[10px] font-medium text-brand">Team lead</span>}
                 </span>
                 <button type="button" disabled={pending} onClick={() => change({ removeMember: m.id })} title="Remove from group" className="grid h-6 w-6 place-items-center rounded-full text-faint hover:bg-panel hover:text-rose-400">

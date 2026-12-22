@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { db } from "@/lib/supabase/server";
 import { pushTo } from "@/lib/push";
 import { addEvents } from "@/lib/leads";
-import { headIdsOf, isOperationsGroup, ownHeadIds, runnersOf, teamLeadIdsOf } from "@/lib/groups";
+import { headIdsOf, isOperationsGroup, ownHeadIds, runnersOf, teamLeadIdsOf, titleOf } from "@/lib/groups";
 import { leadName, leadProblem, normalizeLead } from "@/lib/leadShare";
 import { mediaLinks } from "@/lib/media";
 import { safeFileName } from "@/lib/fileName";
@@ -54,7 +54,8 @@ export async function dmContacts(me) {
   const ledBy = {}; // head id → names of the groups they run
   for (const g of groups) for (const h of runnersOf(g)) (ledBy[h] ||= []).push(g.name);
   const cbos = new Set(groups.filter(isOperationsGroup).flatMap(headIdsOf));
-  const headLabel = (id) => (cbos.has(id) ? "CBO" : `Manager · ${ledBy[id].join(", ")}`);
+  const title = (id) => titleOf(groups, id) || "Manager";
+  const headLabel = (id) => (cbos.has(id) ? titleOf(groups, id) || "Co-founder" : `Manager · ${ledBy[id].join(", ")}`);
   for (const g of groups) {
     const ids = (g.group_members || []).map((x) => x.member_id);
     const heads = headIdsOf(g);
@@ -63,16 +64,16 @@ export async function dmContacts(me) {
     // the group's heads, and the CBO it comes under
     // a group with no manager of its own is managed by its CBO
     // a CBO picked as a group's head (e.g. Arushi ma'am heading Sales) still reads as CBO, not "manager"
-    if (inIt) for (const h of heads) add(h, isOperationsGroup(g) || !ownHeadIds(g).length || cbos.has(h) ? `CBO · ${g.name}` : `Your manager · ${g.name}`, 0);
-    if (inIt && g.owner_id && !heads.includes(g.owner_id)) add(g.owner_id, `CBO · ${g.name}`, 0);
+    if (inIt) for (const h of heads) add(h, isOperationsGroup(g) || !ownHeadIds(g).length || cbos.has(h) ? `${title(h)} · ${g.name}` : `Your manager · ${g.name}`, 0);
+    if (inIt && g.owner_id && !heads.includes(g.owner_id)) add(g.owner_id, `${title(g.owner_id)} · ${g.name}`, 0);
     if (ids.includes(me.id)) for (const t of leads) add(t, `Team lead · ${g.name}`, 1);
     // a CBO who sits in a group (Arushi ma'am in Sales) is that group's CBO too: its people can reach her, and
     // she can pass work to them — without being made its manager
-    if (!isOperationsGroup(g) && ids.includes(me.id)) for (const id of ids) if (cbos.has(id)) add(id, `CBO · ${g.name}`, 0);
+    if (!isOperationsGroup(g) && ids.includes(me.id)) for (const id of ids) if (cbos.has(id)) add(id, `${title(id)} · ${g.name}`, 0);
     if (!isOperationsGroup(g) && cbos.has(me.id) && ids.includes(me.id)) for (const id of ids) add(id, leads.includes(id) ? `Team lead · ${g.name}` : g.name, leads.includes(id) ? 1 : 2);
     if (runnersOf(g).includes(me.id) || leads.includes(me.id)) {
       for (const id of ids) add(id, leads.includes(id) ? `Team lead · ${g.name}` : g.name, leads.includes(id) ? 1 : 2);
-      if (runnersOf(g).includes(me.id)) for (const h of heads) add(h, isOperationsGroup(g) ? "CBO" : `Manager · ${g.name}`, 0);
+      if (runnersOf(g).includes(me.id)) for (const h of heads) add(h, isOperationsGroup(g) ? title(h) : `Manager · ${g.name}`, 0);
     }
   }
   // CBO comes under the admins: its heads and members can message them (and send them requirements)

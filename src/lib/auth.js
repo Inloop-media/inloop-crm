@@ -3,7 +3,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { redirect } from "next/navigation";
 import { createAuthClient, db } from "@/lib/supabase/server";
-import { operationsHeadIds, runsGroup, teamLeadIdsOf } from "@/lib/groups";
+import { operationsHeadIds, runsGroup, teamLeadIdsOf, titleOf } from "@/lib/groups";
 
 // Everything except the Google refresh token, which never leaves the server helpers in lib/google.js
 export const MEMBER_FIELDS = "id, email, name, role, active, created_at, calendar_connected_at";
@@ -41,15 +41,15 @@ export async function memberForEmail(email, fullName) {
     member = data;
   }
   if (!member || !member.active) return null;
-  const [groups, { led, lead, opsHead }] = await Promise.all([groupsOf(member.id), ledGroupsOf(member.id)]);
+  const [groups, { led, lead, opsHead, title }] = await Promise.all([groupsOf(member.id), ledGroupsOf(member.id)]);
   // team: everyone in the groups this person heads (empty for people who head nothing)
   const team = [...new Set(led.flatMap((g) => g.memberIds))].filter((id) => id !== member.id);
-  return { ...member, groups, ledGroups: led, leadGroups: lead, team, opsHead };
+  return { ...member, groups, ledGroups: led, leadGroups: lead, team, opsHead, title };
 }
 
 /**
  * Groups this member runs — as one of its heads, or as the CBO it comes under:
- * [{ id, name, kind, memberIds, owned }]. Also says whether they head CBO itself.
+ * [{ id, name, kind, memberIds, owned }]. Also says whether they are a co-founder, and their title (CGO / CBO / COO).
  */
 // Every group with its member ids. Asked on every click and changes rarely, so it's kept for 5 minutes;
 // anything that changes groups or members calls updateTag("groups") and the next click gets it fresh.
@@ -65,13 +65,13 @@ const allGroups = unstable_cache(
 
 async function ledGroupsOf(memberId) {
   const all = await allGroups().catch(() => null);
-  if (!all) return { led: [], lead: [], opsHead: false };
+  if (!all) return { led: [], lead: [], opsHead: false, title: "" };
   const led = all
     .filter((g) => runsGroup(g, memberId))
     .map((g) => ({ id: g.id, name: g.name, kind: g.kind, owned: g.owner_id === memberId, memberIds: (g.group_members || []).map((m) => m.member_id) }));
   // groups where this person is a team lead
   const lead = all.filter((g) => teamLeadIdsOf(g).includes(memberId)).map((g) => ({ id: g.id, name: g.name, kind: g.kind, memberIds: (g.group_members || []).map((m) => m.member_id) }));
-  return { led, lead, opsHead: operationsHeadIds(all).includes(memberId) };
+  return { led, lead, opsHead: operationsHeadIds(all).includes(memberId), title: titleOf(all, memberId) };
 }
 
 /** [{ id, name, kind }] — what a member can do beyond their role comes from these. */

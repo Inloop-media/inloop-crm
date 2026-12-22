@@ -3,8 +3,8 @@ import { db } from "@/lib/supabase/server";
 import { fileLinks } from "@/lib/fileLinks";
 import { pushTo } from "@/lib/push";
 import { MAKER_KINDS, OPEN_TASK, taskKindLabel } from "@/lib/constants";
-import { canAssignTasks, canSeeTask, headsTeam, leadTeam, myTeam } from "@/lib/permissions";
-import { operationsHeadIds, runnersOf, teamLeadIdsOf } from "@/lib/groups";
+import { canAssignTasks, canSeeTask, headsTeam, leadTeam, myTeam, reviewRights } from "@/lib/permissions";
+import { cboIds, operationsHeadIds, runnersOf, teamLeadIdsOf } from "@/lib/groups";
 import { listGroups } from "@/lib/leads";
 import { mediaLinks } from "@/lib/media";
 
@@ -165,10 +165,10 @@ async function forTaskOf(id) {
   return data || null;
 }
 
-/** Who shares approved work with clients: the CBOs and the admins. */
+/** Who shares approved work with clients: the CBO and the admins. */
 export async function sharerIds() {
   const [groups, { data: admins }] = await Promise.all([listGroups(), db().from("members").select("id").eq("role", "admin").eq("active", true)]);
-  return [...new Set([...operationsHeadIds(groups), ...(admins || []).map((m) => m.id)])];
+  return [...new Set([...cboIds(groups), ...(admins || []).map((m) => m.id)])];
 }
 
 /**
@@ -284,13 +284,15 @@ export function notifyTask(memberIds, task, title, body = "") {
  * lead), and for a team lead their team's finished work waiting for their check. */
 export async function taskBadge(me) {
   const mine = db().from("tasks").select("id", { count: "exact", head: true }).eq("assignee_id", me.id).in("status", OPEN_TASK);
-  const review = canAssignTasks(me) ? db().from("tasks").select("id, status, assignee_id, assigned_by, lead_ok_at").in("status", ["completed", "client_rejected"]).limit(500) : null;
+  // The CBO's queue also has the approved work waiting to be shared with the client
+  const shares = me.role !== "admin" && reviewRights(me).share;
+  const review = canAssignTasks(me) ? db().from("tasks").select("id, status, assignee_id, assigned_by, lead_ok_at").in("status", ["completed", "client_rejected", ...(shares ? ["ready"] : [])]).limit(500) : null;
   const [a, b, queue] = await Promise.all([mine, review, leadTeam(me).length ? leadQueue(me, { count: true }) : 0]);
   if (a.error) return 0; // before migration 009
   // Same as the Tasks page opens on: a head with a team counts their team's work (and what they gave out);
   // admin counts everything
   const team = me.role !== "admin" && headsTeam(me) ? myTeam(me) : null;
-  const ours = (t) => !team?.length || team.includes(t.assignee_id) || t.assigned_by === me.id;
+  const ours = (t) => t.status === "ready" || !team?.length || team.includes(t.assignee_id) || t.assigned_by === me.id;
   const toCheck = b?.data ? (await withLeadFlags(b.data)).filter((t) => !t.with_lead && ours(t)).length : 0;
   return (a.count || 0) + toCheck + (queue || 0);
 }
@@ -323,8 +325,8 @@ export async function leadQueue(me, { count = false } = {}) {
 }
 
 /** The current version's deliverable files (signed links) for tasks waiting on review: { taskId: [{ name, href }] }. */
-export async function reviewFiles(tasks) {
-  const review = tasks.filter((t) => ["completed", "client_rejected"].includes(t.status));
+export async function reviewFiles(tasks, statuses = ["completed", "client_rejected"]) {
+  const review = tasks.filter((t) => statuses.includes(t.status));
   if (!review.length) return {};
   const { data } = await db().from("task_files").select("*").in("task_id", review.map((t) => t.id)).eq("role", "deliverable").order("created_at");
   const rev = Object.fromEntries(review.map((t) => [t.id, t.revision]));

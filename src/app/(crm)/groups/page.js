@@ -10,7 +10,7 @@ import { requireMember } from "@/lib/auth";
 import { listGroups } from "@/lib/leads";
 import { db } from "@/lib/supabase/server";
 import { isOpsHead } from "@/lib/permissions";
-import { headIdsOf, isOperationsGroup, operationsHeadIds, ownHeadIds, runsGroup, sortGroups, teamLeadIdsOf } from "@/lib/groups";
+import { headIdsOf, isOperationsGroup, operationsHeadIds, ownHeadIds, runsGroup, sortGroups, teamLeadIdsOf, titleOf } from "@/lib/groups";
 import { CLOSED_STATUSES, GROUP_KINDS, OPEN_TASK } from "@/lib/constants";
 
 export const metadata = { title: "Groups" };
@@ -31,14 +31,14 @@ export default async function GroupsPage() {
   ]);
   const name = Object.fromEntries((names || []).map((m) => [m.id, m.name]));
   const now = nowMs();
-  const nameList = (ids) => ids.map((id) => name[id]).filter(Boolean).join(", ");
+  const nameList = (ids, titles) => ids.filter((id) => name[id]).map((id) => (titles && titleOf(all, id) ? `${first(name[id])} (${titleOf(all, id)})` : name[id])).join(", ");
 
   // Sections: under Admin (the CBO group, anything not under a CBO), then one per CBO
   const opsHeads = operationsHeadIds(all);
   const underAdmin = (g) => isOperationsGroup(g) || !opsHeads.includes(g.owner_id);
   const sections = [
     { key: "admin", title: "Under Admin", items: groups.filter(underAdmin) },
-    ...opsHeads.map((h) => ({ key: h, title: `Under ${name[h] || "a CBO"}`, items: groups.filter((g) => !underAdmin(g) && g.owner_id === h) })),
+    ...opsHeads.map((h) => ({ key: h, title: `Under ${name[h] || "a co-founder"}${titleOf(all, h) ? ` · ${titleOf(all, h)}` : ""}`, items: groups.filter((g) => !underAdmin(g) && g.owner_id === h) })),
   ].filter((s) => s.items.length);
 
   const openOf = (g) => {
@@ -60,7 +60,7 @@ export default async function GroupsPage() {
     const own = ownHeadIds(g);
     const heads = headIdsOf(g);
     const tl = teamLeadIdsOf(g);
-    const who = (ids, empty) =>
+    const who = (ids, empty, titles = false) =>
       ids.length ? (
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="flex shrink-0 -space-x-1.5">
@@ -68,7 +68,7 @@ export default async function GroupsPage() {
               <Avatar key={id} name={name[id] || "?"} size={20} />
             ))}
           </span>
-          <span className="truncate">{nameList(ids)}</span>
+          <span className="truncate">{nameList(ids, titles)}</span>
         </span>
       ) : (
         <span className="text-faint">{empty}</span>
@@ -91,10 +91,10 @@ export default async function GroupsPage() {
         </div>
         <dl className="mt-4 flex flex-col gap-2 text-[12.5px]">
           <div className="flex items-center gap-3">
-            <dt className="w-[72px] shrink-0 text-muted">{ops ? "CBOs" : heads.length > 1 ? "Managers" : "Manager"}</dt>
+            <dt className="w-[72px] shrink-0 text-muted">{ops ? "Leaders" : heads.length > 1 ? "Managers" : "Manager"}</dt>
             <dd className="flex min-w-0 items-center gap-1">
-              {who(heads, "Not set")}
-              {!own.length && heads.length > 0 && !ops && <span className="shrink-0 text-faint">· CBO</span>}
+              {who(heads, "Not set", ops)}
+              {!own.length && heads.length > 0 && !ops && <span className="shrink-0 text-faint">· {titleOf(all, g.owner_id)}</span>}
             </dd>
           </div>
           {!ops && (
@@ -146,7 +146,7 @@ export default async function GroupsPage() {
     <div className="page">
       <PageTop
         title="Groups"
-        sub={admin ? `All ${groups.length} groups, who runs them and how much work each has on.` : isOpsHead(me) ? "The CBO group and the groups that come under you." : "The groups you're part of."}
+        sub={admin ? `All ${groups.length} groups, who runs them and how much work each has on.` : isOpsHead(me) ? "The co-founders' group and the groups that come under you." : "The groups you're part of."}
         right={
           admin ? (
             <Link href="/team#groups" className="btn-ghost btn-sm">
@@ -176,7 +176,7 @@ export default async function GroupsPage() {
           </div>
           <div className="rise flex flex-col gap-8">
             {sections.map((s) => {
-              const lead = s.key === "admin" ? "Admin" : name[s.key] || "CBO";
+              const lead = s.key === "admin" ? "Admin" : name[s.key] || "Co-founder";
               return (
                 <section key={s.key}>
                   <h2 className="mb-3 flex items-center gap-2.5">

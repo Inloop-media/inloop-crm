@@ -91,7 +91,7 @@ export async function createLibraryFolder(brandId, folder, name) {
 export async function deleteLibraryFolder(brandId, folder, name) {
   if (!isFolder(folder) || !isUuid(brandId)) return { ok: false, error: "Pick a section." };
   const me = await requireMember();
-  if (!canDeleteLibrary(me)) return { ok: false, error: "Only admin, CBOs and managers can delete from the library." };
+  if (!canDeleteLibrary(me)) return { ok: false, error: "Only admin, co-founders and managers can delete from the library." };
   if (LOCKED_FOLDERS.includes(folder) && !(await canSeeLocked(me))) return { ok: false, error: "You can't change this folder." };
   const n = cleanSub(name);
   await db().from("brand_asset_folders").delete().eq("brand_id", brandId).eq("folder", folder).eq("name", n);
@@ -134,7 +134,7 @@ export async function deleteLibraryItem(id) {
   if (!isUuid(id)) return { ok: false, error: "Invalid request." };
   const { data: a } = await db().from("brand_assets").select("*").eq("id", id).maybeSingle();
   if (!a) return { ok: false, error: "Already gone." };
-  if (!canDeleteLibrary(me)) return { ok: false, error: "Only admin, CBOs and managers can delete from the library." };
+  if (!canDeleteLibrary(me)) return { ok: false, error: "Only admin, co-founders and managers can delete from the library." };
   if (LOCKED_FOLDERS.includes(a.folder) && !(await canSeeLocked(me))) return { ok: false, error: "You can't delete this file." };
   await db().from("brand_assets").delete().eq("id", id);
   if (a.storage_path) await db().storage.from(BUCKET).remove([a.storage_path]);

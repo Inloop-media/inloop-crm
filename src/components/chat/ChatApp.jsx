@@ -275,7 +275,7 @@ export default function ChatApp({ me, initialSide, initialChannel, startOnList =
       : !data.joined
         ? "join"
         : !data.canPost
-          ? "Only admins and CBOs post here. You can react and reply in threads."
+          ? "Only admins and co-founders post here. You can react and reply in threads."
           : "";
   const due = side.reminders?.due || 0;
 

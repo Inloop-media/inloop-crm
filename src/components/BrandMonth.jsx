@@ -115,7 +115,7 @@ export default async function BrandMonth() {
           <span className="mb-2 text-xs leading-tight text-white/80">
             approved by the team,
             <br />
-            waiting for the client
+            waiting for the CBO to share
           </span>
         </div>
         <ul className="mt-auto flex flex-col gap-1.5 pt-5">

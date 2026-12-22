@@ -583,12 +583,12 @@ function refreshGroups(id) {
 /** Admin makes any group; a CBO makes groups that come under them. */
 export async function createGroup(_prev, formData) {
   const me = await requireMember();
-  if (!canMakeGroups(me)) return { error: "Only admins and CBOs can make groups." };
+  if (!canMakeGroups(me)) return { error: "Only admins and co-founders can make groups." };
   const name = str(formData.get("name"), 60);
   const kind = str(formData.get("kind"), 20);
   if (!name) return { error: "Give the group a name." };
   if (!GROUP_KINDS.some((k) => k.id === kind)) return { error: "Pick what the group does." };
-  if (kind === "execution" && !isAdmin(me)) return { error: "Only an admin can make a CBO group." };
+  if (kind === "execution" && !isAdmin(me)) return { error: "Only an admin can make the co-founders' group." };
   const notify = formData
     .getAll("notify")
     .map(String)
@@ -611,7 +611,7 @@ export async function updateGroup(id, patch) {
   if (!isUuid(id)) return { ok: false, error: "Group not found." };
   const { data: g } = await db().from("groups").select("*, group_members(member_id)").eq("id", id).maybeSingle();
   if (!g) return { ok: false, error: "Group not found." };
-  if (!canEditGroup(me, g)) return { ok: false, error: "Only an admin or the group's CBO can change it." };
+  if (!canEditGroup(me, g)) return { ok: false, error: "Only an admin or the co-founder it comes under can change it." };
   if (patch.delete) {
     await db().from("groups").delete().eq("id", id);
     refreshGroups(id);
@@ -786,7 +786,7 @@ const INFO_FIELDS = { budget: "Budget", location: "Location", phone: "Phone", em
 /** One of the boxes at the top of a lead (budget, location, phone, email, source): admin and the CBO group. */
 export async function setLeadInfo(id, field, value) {
   const me = await requireMember();
-  if (!canEditLeadInfo(me)) return { ok: false, error: "Only admin and the CBOs can change this." };
+  if (!canEditLeadInfo(me)) return { ok: false, error: "Only admin and the co-founders can change this." };
   if (!isUuid(id) || !INFO_FIELDS[field]) return { ok: false, error: "Lead not found." };
   const { data: lead } = await db().from("leads").select(`id, ${field}`).eq("id", id).maybeSingle();
   if (!lead) return { ok: false, error: "Lead not found." };

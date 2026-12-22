@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
 import { reviewTask, setTaskStatus } from "@/app/(crm)/tasks/actions";
+import { canFinish } from "@/lib/permissions";
 import { KIND_COLOR, OPEN_TASK, TASK_STATUSES, taskKindLabel, byPriority } from "@/lib/constants";
 
 const COLS = [
@@ -14,7 +15,7 @@ const COLS = [
   { id: "doing", label: "Working on it", statuses: ["in_progress"], color: TASK_STATUSES.in_progress.color },
   { id: "revision", label: "Fix needed", statuses: ["revision"], color: TASK_STATUSES.revision.color },
   { id: "review", label: "To check", statuses: ["completed", "client_rejected"], color: TASK_STATUSES.completed.color, hint: "Finished work lands here" },
-  { id: "ready", label: "Ready for client", statuses: ["ready"], color: TASK_STATUSES.ready.color, hint: "Approved — share it with the client" },
+  { id: "ready", label: "Ready for client", statuses: ["ready"], color: TASK_STATUSES.ready.color, hint: "Approved — the CBO shares it with the client" },
   { id: "client", label: "Shared with client", statuses: ["sent_to_client"], color: TASK_STATUSES.sent_to_client.color },
   { id: "done", label: "Approved", statuses: ["done"], color: TASK_STATUSES.done.color },
   { id: "hold", label: "On hold", statuses: ["on_hold"], color: TASK_STATUSES.on_hold.color, hint: "Open the task to resume it" },
@@ -22,23 +23,31 @@ const COLS = [
 const colOf = (status) => COLS.find((c) => c.statuses.includes(status))?.id;
 
 /** What dropping a task with `from` status on column `to` does: { run, status, ask } or an error string. */
-function move(from, to) {
+function move(from, to, rights, kind) {
   const maker = (s) => ({ run: (id) => setTaskStatus(id, s), status: s });
   const review = (a, status, ask) => ({ run: (id, feedback) => reviewTask(id, a, { feedback }), status, ask });
   const table = {
     todo: { in_progress: maker("assigned"), completed: maker("assigned") },
     doing: { assigned: maker("in_progress"), revision: maker("in_progress"), completed: maker("in_progress") },
     review: { assigned: maker("completed"), in_progress: maker("completed"), revision: maker("completed") },
-    ready: { completed: review("ready", "ready") },
+    ready: { completed: review("ready", "ready") }, // approved: goes to the CBO
     revision: {
       completed: review("send_back", "revision", "What should they change?"),
       client_rejected: review("reassign", "revision", "Anything to add for the revision? (optional)"),
-      ready: review("client_changes", "revision", "What does the client want changed?"),
-      sent_to_client: review("client_changes", "revision", "What does the client want changed?"),
+      ...(rights.share && {
+        ready: review("send_back", "revision", "What should they change?"),
+        sent_to_client: review("client_changes", "revision", "What does the client want changed?"),
+      }),
     },
-    client: { completed: review("share_client", "sent_to_client"), ready: review("share_client", "sent_to_client") },
-    done: { completed: review("approve", "done"), ready: review("client_ok", "done"), sent_to_client: review("client_ok", "done") },
+    client: rights.share ? { completed: review("share_client", "sent_to_client"), ready: review("share_client", "sent_to_client") } : {},
+    done: {
+      ...(canFinish(rights, { kind }) && { completed: review("approve", "done") }),
+      ...(rights.share && { ready: review("client_ok", "done"), sent_to_client: review("client_ok", "done") }),
+    },
   };
+  // The CBO deals with the client; everyone else approves and it goes to them
+  if (!table[to]?.[from] && !rights.share && ["completed", "ready", "sent_to_client"].includes(from) && ["client", "done", "revision"].includes(to))
+    return from === "completed" ? "Drop it on Ready for client — the CBO shares it from there." : "It's with the CBO now — they share it or send it back.";
   return table[to]?.[from] || `Can't move “${TASK_STATUSES[from]?.label}” to ${COLS.find((c) => c.id === to)?.label} — open the task instead.`;
 }
 
@@ -55,7 +64,7 @@ function DueChip({ t }) {
   return <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${cls}`}>{open && ms < 0 ? `Late · ${txt}` : txt}</span>;
 }
 
-export default function TaskBoard({ tasks: initial, showBrand = true }) {
+export default function TaskBoard({ tasks: initial, showBrand = true, rights = { share: false, final: false } }) {
   const router = useRouter();
   const [tasks, setTasks] = useState(initial);
   const [synced, setSynced] = useState(initial);
@@ -87,7 +96,7 @@ export default function TaskBoard({ tasks: initial, showBrand = true }) {
     const t = tasks.find((x) => x.id === e.dataTransfer.getData("text/task"));
     if (!t || colOf(t.status) === col) return;
     setError("");
-    const m = move(t.status, col);
+    const m = move(t.status, col, rights, t.kind);
     if (typeof m === "string") return setError(m);
     if (m.ask) return setAsk({ task: t, m, text: "" });
     apply(t, m);
@@ -106,7 +115,8 @@ export default function TaskBoard({ tasks: initial, showBrand = true }) {
           const list = tasks.filter((t) => (t.with_lead ? c.id === "doing" : c.statuses.includes(t.status))).sort(c.id === "done" ? () => 0 : lateFirst);
           const late = list.filter(isLate).length;
           const shown = c.id === "done" ? list.slice(0, 20) : list;
-          const valid = drag && typeof move(tasks.find((x) => x.id === drag)?.status, c.id) !== "string";
+          const dragged = tasks.find((x) => x.id === drag);
+          const valid = drag && typeof move(dragged?.status, c.id, rights, dragged?.kind) !== "string";
           return (
             <section
               key={c.id}

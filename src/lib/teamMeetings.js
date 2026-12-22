@@ -39,7 +39,7 @@ export const canCallMeetings = (me) => isStaff(me) || (me.ledGroups || []).lengt
  * Returns { ok, error, reconnect }.
  */
 export async function createTeamMeeting(me, input) {
-  if (!canCallMeetings(me)) return { ok: false, error: "Only team leads, managers and CBOs can call team meetings." };
+  if (!canCallMeetings(me)) return { ok: false, error: "Only team leads, managers and co-founders can call team meetings." };
   const title = String(input.title || "").trim().slice(0, 200);
   const agenda = String(input.agenda || "").trim().slice(0, 4000);
   const minutes = Math.min(480, Math.max(10, Number(input.minutes) || 30));

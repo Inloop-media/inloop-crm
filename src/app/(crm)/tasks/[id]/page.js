@@ -3,7 +3,7 @@ import TaskView from "@/components/TaskView";
 import { requireMember } from "@/lib/auth";
 import { canEditFeedback, getTask, listMakers, productionPeople } from "@/lib/tasks";
 import { asksOf, askTargets } from "@/lib/updateAsks";
-import { canAskUpdate, canAssignTasks, canReopenTask } from "@/lib/permissions";
+import { canAskUpdate, canAssignTasks, canReopenTask, reviewRights } from "@/lib/permissions";
 import { listCampaigns } from "@/lib/campaigns";
 
 export async function generateMetadata({ params }) {
@@ -36,5 +36,5 @@ export default async function TaskPage({ params }) {
     list: asker ? asks : [],
     mine: task.status === "done" ? null : asks.find((a) => a.to === me.id && !a.reply) || null,
   };
-  return <TaskView task={task} head={head} mine={mine} leadCheck={leadCheck} ask={ask} admin={me.role === "admin"} people={people} editFeedback={canEditFeedback(me, task)} crew={crew} canReopen={canReopenTask(me, task)} campaigns={campaigns} />;
+  return <TaskView task={task} head={head} mine={mine} leadCheck={leadCheck} ask={ask} admin={me.role === "admin"} people={people} editFeedback={canEditFeedback(me, task)} crew={crew} canReopen={canReopenTask(me, task)} rights={reviewRights(me)} campaigns={campaigns} />;
 }

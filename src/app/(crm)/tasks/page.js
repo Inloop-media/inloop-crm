@@ -14,7 +14,7 @@ import TeamToCheck from "@/components/TeamToCheck";
 import TeamTasks from "@/components/TeamTasks";
 import { requireMember } from "@/lib/auth";
 import { leadAllTasks, listMakers, listTasks } from "@/lib/tasks";
-import { canAssignTasks, headsTeam, leadTeam, myTeam } from "@/lib/permissions";
+import { canAssignTasks, headsTeam, leadTeam, myTeam, reviewRights } from "@/lib/permissions";
 import { OPEN_TASK } from "@/lib/constants";
 import { listCampaigns } from "@/lib/campaigns";
 import CampaignNew, { CampaignStatus } from "@/components/CampaignNew";
@@ -32,7 +32,7 @@ const KIND_LABEL = {
   performance: "Performance",
   social: "Social media",
   production: "Production",
-  execution: "CBO",
+  execution: "Co-founders",
   strategy: "Creative strategist",
   sales: "Sales",
   head: "Manager",
@@ -245,8 +245,11 @@ export default async function TasksPage({ searchParams }) {
   // Heads of departments start on their own team's work; "Everyone" shows the whole agency
   const team = myTeam(me);
   const teamView = !lead && me.role !== "admin" && headsTeam(me) && team.length > 0;
+  // The CBO shares everyone's approved work with the client, so it shows in their list too
+  const rights = reviewRights(me);
+  const shares = rights.share && me.role !== "admin";
   const whole = sp.who === "all" || !teamView;
-  const allWork = whole ? everything : everything.filter((t) => team.includes(t.assignee_id) || t.assigned_by === me.id);
+  const allWork = whole ? everything : everything.filter((t) => team.includes(t.assignee_id) || t.assigned_by === me.id || (shares && ["ready", "sent_to_client"].includes(t.status)));
   // One brand open (from its card): its campaigns on top, and a campaign picked narrows the list to its tasks
   const brandTasks = sp.brand ? allWork.filter((t) => t.brand_id === sp.brand) : [];
   const openBrand = brandTasks[0]?.brand || brands.find((b) => b.id === sp.brand) || null;
@@ -267,7 +270,7 @@ export default async function TasksPage({ searchParams }) {
     ...(sp.who === "all" && { who: "all" }),
     ...(campaign && { campaign }),
   };
-  const f = filterTasks({ all, sp, me, active, lead });
+  const f = filterTasks({ all, sp, me, active, lead, shares });
   const href = (o) => filterHref("/tasks", f, sp, keep, o);
   const showFilters = current === "list" || current === "board";
 
@@ -340,6 +343,7 @@ export default async function TasksPage({ searchParams }) {
           active={active}
           head={head}
           lead={lead}
+          shares={shares}
           keep={keep}
           showList={current === "list"}
           extra={
@@ -366,7 +370,7 @@ export default async function TasksPage({ searchParams }) {
       )}
 
       <div className="rise">
-        {current === "board" && <TaskBoard tasks={f.shown} showBrand={!f.brand} />}
+        {current === "board" && <TaskBoard tasks={f.shown} showBrand={!f.brand} rights={rights} />}
         {current === "team" &&
           (people.length ? (
             <Workload people={people} tasks={all} link={(id) => href({ view: "", person: id })} />

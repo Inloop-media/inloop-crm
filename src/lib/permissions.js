@@ -55,7 +55,7 @@ export const canSetNeeds = (me) => isAdmin(me) || isSalesHead(me) || isSales(me)
 
 // Phase 2 — brands and tasks
 export const isExecHead = (me) => inGroupKind(me, "execution") || !!me.opsHead;
-/** CBOs (Udit sir, Krish sir, Arushi ma'am) make groups under themselves and pick their heads / team leads. */
+/** Co-founders (Udit sir — CBO, Krrish sir — COO, Arushi ma'am — CGO) make groups under themselves and pick their heads / team leads. */
 export const isOpsHead = (me) => !!me.opsHead;
 export const isMaker = (me) => MAKER_KINDS.some((k) => inGroupKind(me, k));
 /** Onboarding (MOU, signature) is for admin / ops. */
@@ -84,6 +84,15 @@ export const leadTeam = (me) => [...new Set((me.leadGroups || []).filter((g) => 
 /** Asking for an update on any task (why hasn't it started, when will it be done…): admin and the CBOs. */
 export const canAskUpdate = (me) => isAdmin(me) || isExecHead(me);
 export const canReviewTask = (me, t) => isStaff(me) || t.assigned_by === me.id || isExecHead(me);
+/**
+ * What a reviewer can do with finished work:
+ *   cbo    is the CBO: finished work goes straight to the client; everyone else's approval goes to the CBO first
+ *   share  share it with the client, record the client's answer, send back what was approved — the CBO and admin
+ *   final  approve it for good without a client (internal work) — everyone but the COO, whose approval always
+ *          goes to the CBO. Shoots are the exception: raw files never go to a client, so approving ends them.
+ */
+export const reviewRights = (me) => ({ cbo: me.title === "CBO", share: isAdmin(me) || me.title === "CBO", final: isAdmin(me) || me.title !== "COO" });
+export const canFinish = (rights, task) => rights.final || task.kind === "shoot";
 /** Open an approved (done) task again: admin, or the CBO whose teams the person doing it is in. */
 // Admin, or a CBO for their own team — not the sales CBO (they run leads, not the work)
 export const canReopenTask = (me, t) => isAdmin(me) || (isOpsHead(me) && !isSalesHead(me) && !!t.assignee_id && (myTeam(me).includes(t.assignee_id) || t.assignee_id === me.id));

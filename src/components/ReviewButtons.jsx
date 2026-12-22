@@ -1,14 +1,16 @@
 "use client";
-// Review a task right from the list: send it to the client, approve it, or send it back with a note.
+// Review a task right from the list. What shows depends on who's looking (rights, see reviewRights):
+//   the COO: Approve (it goes to the CBO) or Send back · the CBO: Share with client or Send back
 import { useOptimistic, useState, useTransition } from "react";
 import Icon from "@/components/Icon";
 import DoneNote from "@/components/DoneNote";
 import { reviewTask } from "@/app/(crm)/tasks/actions";
+import { canFinish } from "@/lib/permissions";
 
 // Shown as soon as it's tapped, while it saves (if it fails, the buttons and the note come back)
-const SAID = { share_client: "Sent to client", approve: "Approved", send_back: "Sent back", reassign: "Sent back to fix" };
+const SAID = { share_client: "Shared with client", ready: "Approved — sent to the CBO", approve: "Approved", send_back: "Sent back", reassign: "Sent back to fix" };
 
-export default function ReviewButtons({ task }) {
+export default function ReviewButtons({ task, rights }) {
   const [pending, start] = useTransition();
   const [said, setSaid] = useOptimistic("");
   const [error, setError] = useState("");
@@ -56,12 +58,20 @@ export default function ReviewButtons({ task }) {
           </button>
         ) : (
           <>
-            <button disabled={pending} onClick={() => go("share_client")} className="btn-primary btn-sm">
-              <Icon name="arrow" size={13} /> Send to client
-            </button>
-            <button disabled={pending} onClick={() => go("approve")} className="btn-ghost btn-sm">
-              <Icon name="check" size={13} /> Approve
-            </button>
+            {rights.cbo || task.status === "ready" ? (
+              <button disabled={pending} onClick={() => go("share_client")} className="btn-primary btn-sm">
+                <Icon name="arrow" size={13} /> Share with client
+              </button>
+            ) : (
+              <button disabled={pending} onClick={() => go(task.kind === "shoot" ? "approve" : "ready")} className="btn-primary btn-sm">
+                <Icon name="check" size={13} /> {task.kind === "shoot" ? "Approve" : "Approve — send to CBO"}
+              </button>
+            )}
+            {task.status === "completed" && canFinish(rights, task) && (rights.cbo || task.kind !== "shoot") && (
+              <button disabled={pending} onClick={() => go("approve")} title="Internal work that doesn't go to a client" className="btn-ghost btn-sm">
+                <Icon name="check" size={13} /> No client needed
+              </button>
+            )}
             <button disabled={pending} onClick={() => setNote("")} className="btn-ghost btn-sm">
               <Icon name="back" size={13} /> Send back
             </button>

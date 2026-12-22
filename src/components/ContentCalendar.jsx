@@ -487,7 +487,7 @@ function Drawer({ item, brandId, people, canEdit, canNote, canAssign, canDelete 
                   )}
                 </div>
               ) : (
-                <p className="text-xs text-muted">Not assigned yet — the CBOs assign it to a designer or editor.</p>
+                <p className="text-xs text-muted">Not assigned yet — the co-founders assign it to a designer or editor.</p>
               )}
             </section>
           )}
@@ -746,7 +746,7 @@ export function WorkStatus({ items, monthName, onOpen }) {
             <p className="text-[13px] font-medium">
               {tile.label} <span className="font-normal text-muted">· {list.length}</span>
             </p>
-            {pick === "ready" && <p className="hidden text-[11.5px] text-muted sm:block">Open the task, download the files, share them — then press “Shared with client”.</p>}
+            {pick === "ready" && <p className="hidden text-[11.5px] text-muted sm:block">Open the task, download the files, share them — then press “Share with client”.</p>}
             <button type="button" onClick={() => setPick(null)} className="grid h-7 w-7 place-items-center rounded-full text-muted hover:bg-panel-2" aria-label="Close">
               <Icon name="x" size={12} />
             </button>

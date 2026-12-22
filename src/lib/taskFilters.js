@@ -8,9 +8,10 @@ const istDay = (ms) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "Asi
 /**
  * all    the tasks this person may see on this screen
  * active the active brands ({ id, name })
+ * shares the CBO: approved work to share with the client is their queue too, so it's listed second
  * lead   a team lead (their "To check" is work waiting on them)
  */
-export function filterTasks({ all, sp = {}, me, active = [], lead = false, member = false }) {
+export function filterTasks({ all, sp = {}, me, active = [], lead = false, member = false, shares = false }) {
   const now = Date.now();
   const brand = active.find((b) => b.id === sp.brand)?.id || "";
   const byBrand = brand ? all.filter((t) => t.brand_id === brand) : all;
@@ -76,14 +77,16 @@ export function filterTasks({ all, sp = {}, me, active = [], lead = false, membe
     const late = here.filter(isLate).sort(byPriority);
     return { key, title, late: late.length, list: [...late, ...here.filter((t) => !isLate(t)).sort(byPriority)], empty, optional };
   };
+  const ready = shown.filter((t) => t.status === "ready");
   const lists = (memberLists || [
     { key: "check", title: "To check", list: toCheck, empty: "Nothing waiting for your check." },
+    ...(shares ? [{ key: "ready", title: "Share with client", list: ready, empty: "Nothing waiting to be shared." }] : []),
     { key: "late", title: "Late", list: shown.filter(isLate).sort(byPriority), empty: "Nothing late." },
     stage("todo", "To do", "assigned", "Nothing waiting to be started."),
     stage("progress", "In progress", "in_progress", "Nothing in progress."),
     stage("revision", "Revision", "revision", "No revisions.", true),
     { key: "lead", title: lead ? "With manager" : "With team lead", list: withLead, empty: lead ? "Nothing waiting on the manager." : "Nothing with the team leads." },
-    { key: "ready", title: "Ready for client", list: shown.filter((t) => t.status === "ready"), optional: true },
+    ...(shares ? [] : [{ key: "ready", title: "Ready for client", list: ready, optional: true }]),
     { key: "hold", title: "On hold", list: shown.filter((t) => t.status === "on_hold"), optional: true },
     { key: "client", title: "With client", list: shown.filter((t) => t.status === "sent_to_client"), optional: true },
     { key: "done", title: "Completed", list: shown.filter((t) => t.status === "done").sort((a, b) => (b.done_at || "").localeCompare(a.done_at || "")), empty: "Nothing completed yet." },

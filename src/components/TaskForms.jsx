@@ -3,6 +3,7 @@
 import { useRef, useOptimistic, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
+import { canFinish } from "@/lib/permissions";
 import DoneNote from "@/components/DoneNote";
 import FileThumb from "@/components/FileThumb";
 import FileDrop from "@/components/FileDrop";
@@ -14,7 +15,7 @@ import TaskFilesField, { uploadTaskFiles } from "@/components/TaskFilesField";
 import { addTaskFile, addTaskInstruction, addTaskNote, createTask, holdTask, leadReview, reopenTask, resumeTask, deleteTask, removeTaskFile, reviewTask, setTaskStatus, startTaskUpload, updateTask } from "@/app/(crm)/tasks/actions";
 import { MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, TASK_KINDS, TASK_STATUSES } from "@/lib/constants";
 
-const KIND_GROUP = { head: "Managers / CBOs", design: "Designers", development: "Developers", video: "Video editors", production: "Production", performance: "Performance", social: "Social media", strategy: "Creative strategists", sales: "Sales", execution: "CBO" };
+const KIND_GROUP = { head: "Managers / co-founders", design: "Designers", development: "Developers", video: "Video editors", production: "Production", performance: "Performance", social: "Social media", strategy: "Creative strategists", sales: "Sales", execution: "Co-founders" };
 const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 /** said: shown at once in place of the buttons while it saves; if it fails, the buttons come back with the error. */
@@ -550,26 +551,39 @@ export function LeadReviewPanel({ task }) {
   );
 }
 
-/** Review / client / reassign controls for the execution head. */
-export function ReviewPanel({ task, people }) {
+/**
+ * Review / client / reassign controls for the heads. rights (reviewRights): the COO approves (it goes to the CBO)
+ * or sends back; the CBO shares it with the client or sends it back.
+ */
+export function ReviewPanel({ task, people, rights }) {
   const { pending, error, run, said } = useRun();
   const [note, setNote] = useState("");
   const [assignee, setAssignee] = useState(task.assignee_id || "");
   const [due, setDue] = useState("");
   const x = useFeedbackExtras(task.id);
   const s = task.status;
+  const shoot = task.kind === "shoot";
   if (said) return <DoneNote big>{said}</DoneNote>;
 
   if (s === "completed")
     return (
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted">{task.assignee?.name || "They"} marked this completed. Check the files, then:</p>
-        <button onClick={() => run(() => reviewTask(task.id, "ready"), null, "Approved — ready for the client")} disabled={pending} className="btn-primary justify-center">
-          <Icon name="check" size={14} /> Approve — ready for the client
-        </button>
-        <button onClick={() => run(() => reviewTask(task.id, "approve"), null, "Approved")} disabled={pending} className="btn-ghost justify-center">
-          Approve (no client needed)
-        </button>
+        {rights.cbo && (
+          <button onClick={() => run(() => reviewTask(task.id, "share_client"), null, "Shared with the client")} disabled={pending} className="btn-primary justify-center">
+            <Icon name="arrow" size={14} /> Share with client
+          </button>
+        )}
+        {!rights.cbo && !shoot && (
+          <button onClick={() => run(() => reviewTask(task.id, "ready"), null, "Approved — sent to the CBO")} disabled={pending} className="btn-primary justify-center">
+            <Icon name="check" size={14} /> Approve — send to CBO
+          </button>
+        )}
+        {canFinish(rights, task) && (
+          <button onClick={() => run(() => reviewTask(task.id, "approve"), null, "Approved")} disabled={pending} className={`${shoot && !rights.cbo ? "btn-primary" : "btn-ghost"} justify-center`}>
+            {shoot && !rights.cbo ? "Approve" : "Approve (no client needed)"}
+          </button>
+        )}
         <textarea className="field resize-y" rows={3} placeholder="Or send it back — what should change?" value={note} onChange={(e) => setNote(e.target.value)} />
         {x.fields}
         <RevisionDue value={due} onChange={setDue} current={task.due_at} />
@@ -584,29 +598,38 @@ export function ReviewPanel({ task, people }) {
       </div>
     );
 
+  if ((s === "ready" || s === "sent_to_client") && !rights.share)
+    return (
+      <p className="rounded-xl bg-emerald-500/10 px-3 py-2.5 text-[13px] text-emerald-700 dark:text-emerald-300">
+        {s === "ready" ? "Approved — with the CBO now. They share it with the client or send it back." : "The CBO shared it with the client. Waiting for their answer."}
+      </p>
+    );
+
   if (s === "ready" || s === "sent_to_client")
     return (
       <div className="flex flex-col gap-3">
         {s === "ready" ? (
           <p className="rounded-xl bg-emerald-500/10 px-3 py-2.5 text-[13px] text-emerald-700 dark:text-emerald-300">
-            Approved by the team — <b className="font-semibold">ready to share</b>. Download the files from the work above and send them to the client, then:
+            Approved — <b className="font-semibold">ready to share</b>. Download the files from the work above and send them to the client, then press Share with client. Not right yet? Send it back.
           </p>
         ) : (
           <p className="rounded-xl bg-cyan-500/10 px-3 py-2.5 text-[13px] text-cyan-700 dark:text-cyan-300">Shared with the client. When they reply:</p>
         )}
         {s === "ready" && (
           <button onClick={() => run(() => reviewTask(task.id, "share_client"), null, "Shared with the client")} disabled={pending} className="btn-primary justify-center">
-            <Icon name="arrow" size={14} /> Shared with client
+            <Icon name="arrow" size={14} /> Share with client
           </button>
         )}
-        <button onClick={() => run(() => reviewTask(task.id, "client_ok"), null, "Client approved")} disabled={pending} className={`${s === "ready" ? "btn-ghost" : "btn-primary"} justify-center`}>
-          <Icon name="check" size={14} /> Client approved
-        </button>
-        <textarea className="field resize-y" rows={3} placeholder="Client wants changes — what did they say?" value={note} onChange={(e) => setNote(e.target.value)} />
+        {s === "sent_to_client" && (
+          <button onClick={() => run(() => reviewTask(task.id, "client_ok"), null, "Client approved")} disabled={pending} className="btn-primary justify-center">
+            <Icon name="check" size={14} /> Client approved
+          </button>
+        )}
+        <textarea className="field resize-y" rows={3} placeholder={s === "ready" ? "Send it back — what should change?" : "Client wants changes — what did they say?"} value={note} onChange={(e) => setNote(e.target.value)} />
         {x.fields}
         <RevisionDue value={due} onChange={setDue} current={task.due_at} />
         <button
-          onClick={() => run(sendBack(x, () => reviewTask(task.id, "client_changes", { feedback: x.message(note), due_at: due })), () => (setNote(""), setDue(""), x.reset()))}
+          onClick={() => run(sendBack(x, () => reviewTask(task.id, s === "ready" ? "send_back" : "client_changes", { feedback: x.message(note), due_at: due })), () => (setNote(""), setDue(""), x.reset()))}
           disabled={pending || (!note.trim() && !x.has)}
           className="btn-ghost self-start"
         >

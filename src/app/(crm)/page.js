@@ -16,12 +16,12 @@ import { leadAllTasks, listMakers, listTasks, reviewFiles } from "@/lib/tasks";
 import TaskDesk from "@/components/TaskDesk";
 import QuickAssign from "@/components/QuickAssign";
 import { Block, HomeHeader } from "@/components/Home";
-import { canSeeAllLeads, canSeeLeads, headsTeam, isExecHead, isOpsHead, isSalesHead, isStrategist, leadTeam, myTeam, salesTeam } from "@/lib/permissions";
+import { canSeeAllLeads, canSeeLeads, headsTeam, isExecHead, isOpsHead, isSalesHead, isStrategist, leadTeam, myTeam, reviewRights, salesTeam } from "@/lib/permissions";
 import TeamToCheck from "@/components/TeamToCheck";
 import TeamTasks from "@/components/TeamTasks";
 import CalendarPicks from "@/components/CalendarPicks";
 import { listGroups } from "@/lib/leads";
-import { headIdsOf, ownHeadIds, runsGroup, sortGroups, teamLeadIdsOf } from "@/lib/groups";
+import { TITLES, headIdsOf, ownHeadIds, runsGroup, sortGroups, teamLeadIdsOf, titleOf } from "@/lib/groups";
 
 /** Every group this person is in or runs (one person can be in several), with their role there. */
 async function MyGroups({ me }) {
@@ -32,7 +32,7 @@ async function MyGroups({ me }) {
     <Block title="Your groups" count={mine.length}>
       <ul className="mt-1">
         {mine.map((g) => {
-          const role = teamLeadIdsOf(g).includes(me.id) ? "Team lead" : runsGroup(g, me.id) ? (g.kind !== "execution" && ownHeadIds(g).includes(me.id) ? "Manager" : "CBO") : "Member";
+          const role = teamLeadIdsOf(g).includes(me.id) ? "Team lead" : runsGroup(g, me.id) ? (g.kind !== "execution" && ownHeadIds(g).includes(me.id) ? "Manager" : me.title || "Manager") : "Member";
           const people = g.members.filter((m) => m.active).length;
           return (
             <li key={g.id} className="border-b border-line last:border-0">
@@ -94,7 +94,7 @@ async function GroupCards({ me }) {
               <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[12px]">
                 {g.kind !== "execution" && (
                   <>
-                    <dt className="text-muted">{ownHeadIds(g).length ? (heads.length > 1 ? "Managers" : "Manager") : "CBO"}</dt>
+                    <dt className="text-muted">{ownHeadIds(g).length ? (heads.length > 1 ? "Managers" : "Manager") : titleOf(all, g.owner_id) || "Manager"}</dt>
                     <dd className="truncate">{names(heads) || <span className="text-faint">Not set</span>}</dd>
                     <dt className="text-muted">{tl.length > 1 ? "Team leads" : "Team lead"}</dt>
                     <dd className="truncate">{names(tl) || <span className="text-faint">Not set</span>}</dd>
@@ -157,22 +157,25 @@ function Side({ me, desk = false }) {
 
 export const metadata = { title: "Dashboard" };
 
-/** Execution heads (Udit, Krish): their teams' work — what to check, what's late, how each brand is doing. */
+/** Co-founders (Udit — CBO, Krrish — COO) and managers: their teams' work — what to check, what's late, how each brand is doing. */
 async function ExecDashboard({ me, sp }) {
   const [allTasks, allPeople, brands] = await Promise.all([listTasks(me, { view: "all" }), listMakers(me), listBrands()]);
   // A head who runs groups sees their teams' work (and anything they assigned themselves)
   const team = myTeam(me);
   const scoped = headsTeam(me) && team.length;
-  const tasks = scoped ? allTasks.filter((t) => team.includes(t.assignee_id) || t.assigned_by === me.id) : allTasks;
+  // — and the CBO also what's approved and waiting to be shared, whoever's team made it
+  const rights = reviewRights(me);
+  const withCbo = (t) => rights.share && ["ready", "sent_to_client"].includes(t.status);
+  const tasks = scoped ? allTasks.filter((t) => team.includes(t.assignee_id) || t.assigned_by === me.id || withCbo(t)) : allTasks;
   const people = allPeople; // already only the people this head may assign to
   const active = brands.filter((b) => b.stage === "active").map((b) => ({ id: b.id, name: b.name }));
   const theirBrands = scoped ? active.filter((b) => tasks.some((t) => t.brand?.id === b.id)) : active;
-  const files = await reviewFiles(tasks);
+  const files = await reviewFiles(tasks, ["completed", "client_rejected", ...(rights.share ? ["ready"] : [])]);
   return (
     <div className="page">
       <HomeHeader
         name={me.name}
-        sub={scoped ? (me.ledGroups || []).map((g) => g.name).join(", ") : ""}
+        sub={[TITLES[me.title], scoped && (me.ledGroups || []).filter((g) => g.kind !== "execution").map((g) => g.name).join(", ")].filter(Boolean).join(" · ")}
         actions={
           <>
             <Link href="/calendar" className="btn-ghost btn-sm">
@@ -191,8 +194,9 @@ async function ExecDashboard({ me, sp }) {
         tasks={tasks}
         brands={theirBrands}
         files={files}
+        rights={rights}
         side={<Side me={me} />}
-        desk={<TaskDesk me={me} sp={sp} base="/" all={tasks} active={active} head checkRow={(t) => <ReviewRow key={t.id} t={t} files={files[t.id] || []} />} />}
+        desk={<TaskDesk me={me} sp={sp} base="/" all={tasks} active={active} head shares={rights.share} checkRow={(t) => <ReviewRow key={t.id} t={t} files={files[t.id] || []} rights={rights} />} />}
       />
     </div>
   );

@@ -354,7 +354,7 @@ export async function send(me, channelId, { body, attachments, parentId, taskId,
   }
   // Anyone in the channel may reply in a thread, even in announcements; new posts follow the channel's rule
   if (!mine) return { ok: false, error: ch.kind === "channel" && !ch.is_private ? "Join the channel to post." : "You're not in this conversation." };
-  if (!parent && !canPostIn(me, ch, mine)) return { ok: false, error: ch.archived_at ? "This channel is archived." : "Only admins and CBOs post here. Reply in a thread instead." };
+  if (!parent && !canPostIn(me, ch, mine)) return { ok: false, error: ch.archived_at ? "This channel is archived." : "Only admins and co-founders post here. Reply in a thread instead." };
   const text = clean(body, MAX_TEXT);
   const prefix = `chat/${ch.id}/`;
   const files = (Array.isArray(attachments) ? attachments : [])
@@ -580,7 +580,7 @@ const slug = (s) =>
 
 /** Admin and the CBOs make channels: team, brand, project or department (a group), public or private. */
 export async function createChannel(me, input) {
-  if (!canMakeGroups(me)) return { ok: false, error: "Only admins and CBOs can make channels." };
+  if (!canMakeGroups(me)) return { ok: false, error: "Only admins and co-founders can make channels." };
   const name = slug(input?.name);
   if (name.length < 2) return { ok: false, error: "Give the channel a name." };
   const scope = ["team", "brand", "project", "department", "announce"].includes(input?.scope) ? input.scope : "team";
