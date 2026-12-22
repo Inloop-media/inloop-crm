@@ -120,7 +120,10 @@ function valueOf(p, f) {
 }
 const hashes = (p) => Object.fromEntries(FIELDS.filter((f) => !["platform", "publish_on", "kind"].includes(f) || p[f]).map((f) => [f, hash(valueOf(p, f))]));
 
-/** Pair sheet rows with calendar posts: by last sync, then idea, then brief, then the only one of its type that day. */
+/**
+ * Pair sheet rows with calendar posts: by last sync, then idea, then brief. A row with another idea is another
+ * post, even on the same day — unless that post came from the sheet and only its idea was reworded.
+ */
 function pair(posts, items, base) {
   const got = new Map(); // post index → item
   const free = new Set(items);
@@ -141,7 +144,7 @@ function pair(posts, items, base) {
   posts.forEach((p, i) => {
     if (got.has(i)) return;
     const slot = (x) => x.publish_on === p.publish_on && x.kind === p.kind;
-    const there = [...free].filter(slot);
+    const there = [...free].filter((it) => slot(it) && same(p, it, "creative_brief"));
     if (there.length === 1 && posts.filter((x, j) => !got.has(j) && slot(x)).length === 1) got.set(i, there[0]), free.delete(there[0]);
   });
   return { got, left: [...free] };
