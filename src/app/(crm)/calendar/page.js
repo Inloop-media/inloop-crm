@@ -80,6 +80,11 @@ export default async function CalendarPage({ searchParams }) {
               <Icon name="brand" size={13} /> Brand
             </Link>
           )}
+          {!brand && canLockCalendar(me) && (
+            <Link href="/calendar/sheet" className="btn-ghost btn-sm">
+              <Icon name="lock" size={13} /> Google Sheet
+            </Link>
+          )}
           {!brand && (
             <FilterPills
               items={[

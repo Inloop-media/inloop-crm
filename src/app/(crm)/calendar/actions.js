@@ -16,6 +16,8 @@ import { calendarLock, monthLabel, monthStart, shiftMonth, validMonth } from "@/
 import { calendarReviewers, monthReview, reviewBlock } from "@/lib/calendarReview";
 import { DATE_KINDS } from "@/lib/brandDates";
 import { pushTo } from "@/lib/push";
+import { saveSheetBase, saveSheetState, sheetId, sheetPlan, sheetState } from "@/lib/contentSheet";
+import { FIELD_LABEL, patchOf } from "@/lib/sheetSync";
 
 const str = (v, max = 4000) =>
   String(v ?? "")
@@ -626,4 +628,141 @@ export async function deleteBrandDate(id) {
   const { data } = await db().from("brand_dates").delete().eq("id", id).select("brand_id").maybeSingle();
   if (data) refresh(data.brand_id);
   return { ok: true };
+}
+
+/* ------------------------- The team's Google Sheet ------------------------- */
+
+const SHEET_LEAD = "Only the creative strategists' team lead can lock the sheet into the calendar.";
+
+/** Which Google Sheet the calendar is updated from. */
+export async function saveContentSheetLink(link) {
+  const me = await requireMember();
+  if (!canLockCalendar(me)) return { ok: false, error: SHEET_LEAD };
+  const id = sheetId(link);
+  if (!id) return { ok: false, error: "Paste the Google Sheet's link (it starts with docs.google.com/spreadsheets)." };
+  try {
+    await saveSheetState({ ...(await sheetState()), link: `https://docs.google.com/spreadsheets/d/${id}/edit` });
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+  revalidatePath("/calendar/sheet");
+  return { ok: true };
+}
+
+const shown = (p, f) => {
+  if (f === "refs") return (p.refs || []).join("\n");
+  if (f === "extra") return (p.extra || []).filter((x) => x.value).map((x) => `${x.label}: ${x.value}`).join("\n");
+  return String(p[f] ?? "");
+};
+
+/** What's different in the sheet since it was last locked in. Changes nothing. */
+export async function checkContentSheet() {
+  const me = await requireMember();
+  if (!canLockCalendar(me)) return { ok: false, error: SHEET_LEAD };
+  try {
+    const state = await sheetState();
+    if (!state?.link) return { ok: false, error: "Add the Google Sheet's link first." };
+    const plan = await sheetPlan(state.link);
+    return {
+      ok: true,
+      unknown: plan.unknown,
+      brands: plan.brands.map((b) => ({
+        id: b.id,
+        name: b.name,
+        undated: b.undated.length,
+        changes: b.changes.map((c) => {
+          const p = c.type === "add" ? c.post : c.item;
+          return {
+            key: `${b.id}:${c.key}`,
+            type: c.type,
+            first: Boolean(c.first),
+            tasked: Boolean(c.item?.task_id),
+            title: p.title,
+            kind: p.kind,
+            publish_on: p.publish_on,
+            ...(c.type === "edit" && { fields: c.fields.map((f) => ({ id: f, label: FIELD_LABEL[f], from: shown(c.item, f).slice(0, 600), to: shown(c.post, f).slice(0, 600) })) }),
+          };
+        }),
+      })),
+    };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+/**
+ * Lock the sheet into the calendar.
+ *   take  keys of the changes to make · seen  keys of every change that was on screen
+ * The sheet is read again here; anything written in it after it was checked has another key, so it waits for next time.
+ */
+export async function lockContentSheet({ take = [], seen = [] } = {}) {
+  const me = await requireMember();
+  if (!canLockCalendar(me)) return { ok: false, error: SHEET_LEAD };
+  const wanted = new Set(take);
+  const viewed = new Set(seen);
+  const stamp = new Date().toISOString();
+  const done = { added: 0, changed: 0, removed: 0 };
+  const failed = [];
+  let later = 0;
+  try {
+    const state = await sheetState();
+    if (!state?.link) return { ok: false, error: "Add the Google Sheet's link first." };
+    const plan = await sheetPlan(state.link);
+    const base = { ...plan.base };
+    for (const b of plan.brands) {
+      const next = new Map((base[b.id] || []).filter((x) => b.known.has(x.id)).map((x) => [x.id, x.f]));
+      for (const x of b.same) next.set(x.id, x.f);
+      const chosen = [];
+      for (const c of b.changes) {
+        const key = `${b.id}:${c.key}`;
+        if (!viewed.has(key)) later++;
+        else if (wanted.has(key)) chosen.push(c);
+        else if (c.first) next.set(c.id, c.f); // looked at and left: the calendar's version stands until the sheet changes again
+      }
+
+      const adds = chosen.filter((c) => c.type === "add").map((c) => ({ c, id: crypto.randomUUID() }));
+      if (adds.length) {
+        const rows = adds.map(({ c, id }) => ({ ...c.post, id, brand_id: b.id, created_by: me.id, created_at: stamp, platform: platformValue(c.post.platform) }));
+        const { error } = await db().from("calendar_items").insert(rows);
+        if (error) failed.push(`${b.name}: ${friendly(error)}`);
+        else {
+          done.added += rows.length;
+          for (const { c, id } of adds) next.set(id, c.f);
+        }
+      }
+
+      for (const c of chosen.filter((x) => x.type === "edit")) {
+        const patch = patchOf(c);
+        if ("platform" in patch) patch.platform = platformValue(patch.platform);
+        const { error } = await db().from("calendar_items").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", c.id);
+        if (error) {
+          failed.push(`${c.item.title.slice(0, 60)}: ${friendly(error)}`);
+          continue;
+        }
+        done.changed++;
+        next.set(c.id, c.f);
+        await syncLinked(me, c.item, { ...c.item, ...patch });
+        if ("notes" in patch) await notesChanged(me, c.item);
+      }
+
+      const gone = chosen.filter((c) => c.type === "remove" && !c.tasked).map((c) => c.id);
+      if (gone.length) {
+        // Checked again here: a post given out as a task in the meantime stays
+        const { error, count } = await db().from("calendar_items").delete({ count: "exact" }).in("id", gone).is("task_id", null).eq("status", "planned");
+        if (error) failed.push(`${b.name}: ${error.message}`);
+        else {
+          done.removed += count || 0;
+          for (const id of gone) next.delete(id);
+        }
+      }
+      base[b.id] = [...next].map(([id, f]) => ({ id, f }));
+      if (chosen.length) refresh(b.id);
+      await saveSheetBase(base); // brand by brand, so a stop halfway doesn't lose what's been done
+    }
+    await saveSheetState({ ...state, at: stamp, by: me.name, ...done });
+  } catch (e) {
+    return { ok: false, error: e.message, ...done };
+  }
+  revalidatePath("/calendar/sheet");
+  return { ok: true, ...done, later, failed };
 }

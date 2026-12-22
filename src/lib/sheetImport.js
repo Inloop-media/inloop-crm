@@ -41,7 +41,7 @@ export function parseCSV(text) {
 // Field → the header names that mean it. A column is matched by its whole name (not a word inside it), so
 // "Content Pillar" is never taken for "Content Idea". Columns that match nothing are kept as they are.
 const ALIASES = [
-  ["title", ["content idea", "content ideas", "idea", "ideas", "post idea", "topic", "concept", "title", "content idea topic"]],
+  ["title", ["content idea", "content ideas", "idea", "ideas", "post idea", "topic", "concept", "title", "content idea topic", "content idea hook"]],
   ["publish_on", ["date", "posting date", "publish date", "post date", "go live", "go live date", "live date"]],
   ["kind", ["type", "format", "content type", "post type", "creative type", "content format"]],
   ["platform", ["platform", "platforms", "channel", "channels"]],
@@ -71,7 +71,7 @@ function mapHeader(cells) {
 }
 
 /** The header is the first row (of the first 10) where we recognise a date column and an idea / type column. */
-function findHeader(rows) {
+export function findHeader(rows) {
   for (let i = 0; i < Math.min(15, rows.length); i++) {
     const map = mapHeader(rows[i]);
     if (map.includes("publish_on") && (map.includes("title") || map.includes("kind"))) return { index: i, map, names: rows[i].map((c) => String(c ?? "").replace(/\s+/g, " ").trim()) };
