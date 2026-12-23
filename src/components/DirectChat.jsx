@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_FILE, MAX_FILE_MB } from "@/lib/fileLimit";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -30,7 +31,7 @@ function dayLabel(d) {
   return dayFmt.format(new Date(d));
 }
 const POLL_MS = 180000; // backup only — new messages come over the live channel
-const MAX = 50 * 1024 * 1024;
+const MAX = MAX_FILE;
 
 function Ticks({ m }) {
   if (m.sending) return <span className="opacity-60">…</span>;
@@ -259,7 +260,7 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
     const picked = all.filter((f) => f.size > 0);
     const big = picked.find((f) => f.size > MAX);
     const empty = all.find((f) => !f.size);
-    setError(big ? `${big.name} is over 50 MB. Share it as a Google Drive link instead.` : empty ? `${empty.name || "That file"} is empty or not downloaded on this device yet. Open it once, then attach it.` : "");
+    setError(big ? `${big.name} is over ${MAX_FILE_MB} MB. Share it as a Google Drive link instead.` : empty ? `${empty.name || "That file"} is empty or not downloaded on this device yet. Open it once, then attach it.` : "");
     setFiles((cur) => [...cur, ...picked.filter((f) => f.size <= MAX).map((file) => ({ file, name: file.name || "pasted-image.png", size: file.size, type: file.type, preview: /^image\//.test(file.type) ? URL.createObjectURL(file) : "" }))].slice(0, 10));
     input.current?.focus();
   };
@@ -280,7 +281,7 @@ export default function DirectChat({ meId, other, initial, canAddLeads, canShare
       for (const f of outgoing) {
         const u = await dmUploadUrl(other.id, f.name, f.size);
         if (!u.ok) throw new Error(u.error);
-        const { error: upErr } = await putFile(u, f.file);
+        const { error: upErr } = await putFile(u, f.file, undefined, (p) => setBusy(`Uploading… ${p}%`));
         if (upErr) throw new Error(upErr.message);
         sent.push({ path: u.path, name: f.name, size: f.size, type: f.type });
       }

@@ -1,4 +1,5 @@
 import "server-only";
+import { MAX_FILE, MAX_FILE_MB } from "@/lib/fileLimit";
 import { cache } from "react";
 import { after } from "next/server";
 import { db } from "@/lib/supabase/server";
@@ -20,7 +21,7 @@ import { safeFileName } from "@/lib/fileName";
 
 const BUCKET = "lead-docs";
 const MAX_TEXT = 8000;
-export const CHAT_MAX_FILE = 50 * 1024 * 1024;
+export const CHAT_MAX_FILE = MAX_FILE;
 export const REACTIONS = ["👍", "❤️", "😂", "🎉", "👀", "✅", "🙏", "🔥"];
 const isAdmin = (me) => me.role === "admin";
 const clean = (v, max) => String(v ?? "").trim().slice(0, max);
@@ -333,7 +334,7 @@ export async function uploadUrl(me, channelId, fileName, size) {
   const { ch, mine, error } = await access(me, channelId);
   if (error) return { ok: false, error };
   if (!mine) return { ok: false, error: "Join the channel first." };
-  if (!(size > 0) || size > CHAT_MAX_FILE) return { ok: false, error: "Files must be under 50 MB." };
+  if (!(size > 0) || size > CHAT_MAX_FILE) return { ok: false, error: `Files must be under ${MAX_FILE_MB} MB.` };
   const safe = safeFileName(fileName);
   const path = `chat/${ch.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error: e } = await db().storage.from(BUCKET).createSignedUploadUrl(path);

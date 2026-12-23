@@ -1,6 +1,7 @@
 "use client";
 // "Files (optional)" when giving a task (New task, and assigning a post from the calendar): drag or pick
 // files for the person doing it, plus the upload that runs once the task exists.
+import { MAX_FILE_MB } from "@/lib/fileLimit";
 import Icon from "@/components/Icon";
 import FileDrop from "@/components/FileDrop";
 import { addTaskFile, startTaskUpload } from "@/app/(crm)/tasks/actions";
@@ -13,7 +14,7 @@ export async function uploadTaskFiles(taskId, files, onProgress) {
       onProgress?.(`Uploading ${i + 1} of ${files.length}…`);
       const u = await startTaskUpload(taskId, file.name, file.size).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
       const up = u.ok
-        ? await putFile(u, file)
+        ? await putFile(u, file, undefined, (p) => onProgress?.(`Uploading ${i + 1} of ${files.length}… ${p}%`))
         : { error: { message: u.error } };
       if (up.error) return { ok: false, error: `Task given, but "${file.name}" didn't upload: ${up.error.message} — add it from the task page.` };
       const saved = await addTaskFile(taskId, { path: u.path, name: file.name, size: file.size, role: "reference" }).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
@@ -28,11 +29,11 @@ export async function uploadTaskFiles(taskId, files, onProgress) {
 export default function TaskFilesField({ files, setFiles, title = "Files (optional)", what = "references, copy, raw footage", drop = "Drop to attach to this task", canDrop = true }) {
   return (
     <div>
-      <FileDrop enabled={canDrop} onFiles={(picked) => setFiles((cur) => [...cur, ...picked])} label={drop} hint={`${what[0].toUpperCase()}${what.slice(1)} — up to 50 MB each`} />
+      <FileDrop enabled={canDrop} onFiles={(picked) => setFiles((cur) => [...cur, ...picked])} label={drop} hint={`${what[0].toUpperCase()}${what.slice(1)} — up to ${MAX_FILE_MB} MB each`} />
       <span className="mb-1.5 block text-[12px] font-medium text-muted">{title}</span>
       <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line-strong px-4 py-3 text-[13px] text-muted transition hover:border-brand hover:text-ink">
         <Icon name="paperclip" size={15} />
-        {files.length ? `${files.length} file${files.length > 1 ? "s" : ""} attached — add more` : `${canDrop ? "Drag files here or click" : "Click to pick files"} — ${what} (up to 50 MB each)`}
+        {files.length ? `${files.length} file${files.length > 1 ? "s" : ""} attached — add more` : `${canDrop ? "Drag files here or click" : "Click to pick files"} — ${what} (up to ${MAX_FILE_MB} MB each)`}
         <input
           type="file"
           multiple

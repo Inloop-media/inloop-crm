@@ -1,6 +1,7 @@
 "use client";
 // The list of requirements (click one to see its story and act on it) + the "New requirement" form.
 // The receiver can upload files / assets and submit: they go back to the person who asked.
+import { MAX_FILE, MAX_FILE_MB } from "@/lib/fileLimit";
 import Link from "next/link";
 import Linkify from "@/components/Linkify";
 import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
@@ -12,7 +13,6 @@ import { addRequirement, changeRequirement, makeRequirementTask, requirementRefU
 import { TASK_KINDS } from "@/lib/constants";
 import { putFile } from "@/lib/putFile";
 
-const MAX_FILE = 50 * 1024 * 1024;
 const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 const GIVE_KINDS = TASK_KINDS.filter((k) => !["shoot", "posting", "calendar"].includes(k.id));
@@ -148,7 +148,7 @@ function Submit({ r, note, onDone }) {
   const add = (list) => {
     const picked = [...list];
     const big = picked.find((f) => f.size > MAX_FILE);
-    if (big) setError(`${big.name} is over 50 MB.`);
+    if (big) setError(`${big.name} is over ${MAX_FILE_MB} MB.`);
     setFiles((cur) => [...cur, ...picked.filter((f) => f.size > 0 && f.size <= MAX_FILE)].slice(0, 20));
   };
   const submit = async () => {
@@ -161,7 +161,7 @@ function Submit({ r, note, onDone }) {
         setBusy(`Uploading ${i + 1} of ${files.length}…`);
         const u = await requirementUploadUrl(r.id, f.name, f.size);
         if (!u.ok) throw new Error(u.error);
-        const { error: upErr } = await putFile(u, f);
+        const { error: upErr } = await putFile(u, f, undefined, (p) => setBusy(`Uploading ${i + 1} of ${files.length}… ${p}%`));
         if (upErr) throw new Error(upErr.message);
         uploaded.push({ path: u.path, name: f.name, size: f.size, type: f.type });
       }
@@ -285,7 +285,7 @@ export function NewRequirement({ recipients }) {
                     setBusy(`Uploading ${i + 1} of ${files.length}…`);
                     const u = await requirementRefUploadUrl(file.name, file.size);
                     if (!u.ok) return setError(u.error);
-                    const { error: upErr } = await putFile(u, file);
+                    const { error: upErr } = await putFile(u, file, undefined, (p) => setBusy(`Uploading ${i + 1} of ${files.length}… ${p}%`));
                     if (upErr) return setError(`"${file.name}" didn't upload: ${upErr.message}`);
                     uploaded.push({ path: u.path, name: file.name, size: file.size, type: file.type });
                   }

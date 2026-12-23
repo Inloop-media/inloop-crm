@@ -1,6 +1,7 @@
 "use client";
 // One brand's library: folders of client material (ops / admin upload; everyone views and downloads)
 // and "Completed work" — the final files of every approved task, filled in automatically.
+import { MAX_FILE, MAX_FILE_MB } from "@/lib/fileLimit";
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,7 +11,7 @@ import { putFile } from "@/lib/putFile";
 import { addLibraryItems, createLibraryFolder, deleteLibraryFolder, deleteLibraryItem, finishLibraryDriveUpload, libraryFilesToMove, libraryUploadUrl, moveLibraryFileToDrive, moveLibraryItem, moveLibraryItemToSub, startLibraryDriveUpload } from "@/app/(crm)/library/actions";
 import FileThumb from "@/components/FileThumb";
 
-const MAX = 50 * 1024 * 1024;
+const MAX = MAX_FILE;
 
 /** Sends one file to a Google Drive upload link with progress; resolves with Google's file id. */
 function sendToDrive(url, file, onProgress) {
@@ -224,7 +225,7 @@ export default function LibraryView({ brand, assets, subfolders = {}, foldersRea
     }
     files.splice(0, files.length, ...files.filter((x) => !toDrive.includes(x)));
     const big = files.filter((x) => x.file.size > MAX);
-    setError(big.length ? `${big.map((x) => x.file.name).join(", ")} ${big.length > 1 ? "are" : "is"} over 50 MB — add ${big.length > 1 ? "them" : "it"} as a Google Drive link instead.` : "");
+    setError(big.length ? `${big.map((x) => x.file.name).join(", ")} ${big.length > 1 ? "are" : "is"} over ${MAX_FILE_MB} MB — add ${big.length > 1 ? "them" : "it"} as a Google Drive link instead.` : "");
     const ok = files.filter((x) => x.file.size <= MAX);
     if (!ok.length) return;
     const saved = {}; // section → [{ path, name, size, type, subfolder }]
@@ -234,7 +235,7 @@ export default function LibraryView({ brand, assets, subfolders = {}, foldersRea
         setBusy(`Uploading ${i + 1} of ${ok.length}…`);
         const u = await libraryUploadUrl(brand.id, x.section, f.name, f.size);
         if (!u.ok) throw new Error(u.error);
-        const { error: e } = await putFile(u, f);
+        const { error: e } = await putFile(u, f, undefined, (p) => setBusy(`Uploading ${i + 1} of ${ok.length}… ${p}%`));
         if (e) throw new Error(e.message);
         (saved[x.section] ||= []).push({ path: u.path, name: f.name, size: f.size, type: f.type, subfolder: x.subfolder });
       }

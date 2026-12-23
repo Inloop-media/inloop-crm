@@ -1,4 +1,5 @@
 import "server-only";
+import { MAX_FILE, MAX_FILE_MB } from "@/lib/fileLimit";
 import { after } from "next/server";
 import { db } from "@/lib/supabase/server";
 import { pushTo } from "@/lib/push";
@@ -19,7 +20,7 @@ import { safeFileName } from "@/lib/fileName";
 
 const BUCKET = "lead-docs";
 const MAX_TEXT = 4000;
-export const DM_MAX_FILE = 50 * 1024 * 1024;
+export const DM_MAX_FILE = MAX_FILE;
 const isStaff = (m) => m.role === "admin" || m.role === "ops";
 const ROLE = { admin: "Admin", ops: "Ops" };
 
@@ -142,7 +143,7 @@ export async function markRead(meId, otherId) {
 const pairKey = (a, b) => [a, b].sort().join("_");
 
 export async function uploadUrl(meId, otherId, fileName, size) {
-  if (!(size > 0) || size > DM_MAX_FILE) return { ok: false, error: "Files must be under 50 MB." };
+  if (!(size > 0) || size > DM_MAX_FILE) return { ok: false, error: `Files must be under ${MAX_FILE_MB} MB.` };
   const safe = safeFileName(fileName);
   const path = `dm/${pairKey(meId, otherId)}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);

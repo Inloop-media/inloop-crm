@@ -71,7 +71,7 @@ export default function RawRequest({ task, crew = [], mine = false }) {
       for (const [i, file] of files.entries()) {
         setStatus(`Uploading ${i + 1} of ${files.length}…`);
         const u = await startTaskUpload(r.id, file.name, file.size).catch(() => ({ ok: false, error: "The connection dropped. Try again." }));
-        const up = u.ok ? await putFile(u, file) : { error: { message: u.error } };
+        const up = u.ok ? await putFile(u, file, undefined, (p) => setStatus(`Uploading ${i + 1} of ${files.length}… ${p}%`)) : { error: { message: u.error } };
         if (up.error) {
           setStatus("");
           setError(`Sent, but "${file.name}" didn't upload: ${up.error.message}`);

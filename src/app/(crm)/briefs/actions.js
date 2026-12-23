@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { MAX_FILE, MAX_FILE_MB } from "@/lib/fileLimit";
 import { pingLive } from "@/lib/live";
 import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
@@ -11,7 +12,6 @@ import { canAddDoc, canRemoveDoc, canTakeBack, DOC_KINDS, DOCS_EDITABLE, IMAGE_E
 import { announce } from "@/lib/updates";
 import { safeFileName } from "@/lib/fileName";
 
-const MAX_FILE = 50 * 1024 * 1024;
 const MAX_IMAGE = 20 * 1024 * 1024;
 const str = (v, max = 5000) => String(v ?? "").trim().slice(0, max);
 
@@ -53,7 +53,7 @@ export async function startUpload(leadId, kind, fileName, size, type) {
   if (!canAddDoc(p.stage, kind)) return { ok: false, error: "The documents are already with the bots." };
   const def = DOC_KINDS.find((k) => k.id === kind);
   if (!def) return { ok: false, error: "Unknown document type." };
-  if (!(size > 0) || size > MAX_FILE) return { ok: false, error: "Files must be under 50 MB — share bigger ones as a link." };
+  if (!(size > 0) || size > MAX_FILE) return { ok: false, error: `Files must be under ${MAX_FILE_MB} MB — share bigger ones as a link.` };
   if (def.pdf && !(/\.pdf$/i.test(fileName) || type === "application/pdf")) return { ok: false, error: `${def.label} must be a PDF (the CRL bot reads it).` };
   if (def.images && !IMAGE_EXT.test(fileName)) return { ok: false, error: `${fileName}: creatives must be JPG, PNG or WebP images — they go straight into the deck.` };
   if (def.images && size > MAX_IMAGE) return { ok: false, error: `${fileName} is over 20 MB — export it smaller.` };

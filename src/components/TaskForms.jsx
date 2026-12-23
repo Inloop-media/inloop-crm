@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_FILE_MB } from "@/lib/fileLimit";
 import { useRef, useOptimistic, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
@@ -320,7 +321,7 @@ export function TaskFiles({ task, canUpload, canDownload = true }) {
         setError(s.error);
         break;
       }
-      const { error: upErr } = await putFile(s, file);
+      const { error: upErr } = await putFile(s, file, undefined, (p) => setProgress(`Uploading ${files.length > 1 ? `${i + 1} of ${files.length} — ` : ""}${file.name}… ${p}%`));
       if (upErr) {
         setError(upErr.message);
         break;
@@ -386,7 +387,7 @@ export function TaskFiles({ task, canUpload, canDownload = true }) {
       ))}
 
       {/* Drop files anywhere on the task page */}
-      <FileDrop enabled={canUpload && !locked && !progress && !(task.folders || []).length} onFiles={upload} label={task.revision ? `Drop revision ${task.revision} to upload` : "Drop your work to upload"} hint="Images, videos, PDFs — up to 50 MB each" />
+      <FileDrop enabled={canUpload && !locked && !progress && !(task.folders || []).length} onFiles={upload} label={task.revision ? `Drop revision ${task.revision} to upload` : "Drop your work to upload"} hint={`Images, videos, PDFs — up to ${MAX_FILE_MB} MB each`} />
       {canUpload && !locked && (
         // Drop zone: drag files in, or use the buttons
         // (dropping is handled page-wide by FileDrop above)
@@ -399,7 +400,7 @@ export function TaskFiles({ task, canUpload, canDownload = true }) {
               </span>
               <div>
                 <p className="text-[14px] font-medium">{progress || ((task.folders || []).length ? "Upload into the Drive folders above" : task.revision ? `Drop revision ${task.revision} here` : "Drop your files here")}</p>
-                <p className="mt-0.5 text-[12px] text-muted">{(task.folders || []).length ? "Or add a link / a note here" : "Images, videos, PDFs — up to 50 MB each"}</p>
+                <p className="mt-0.5 text-[12px] text-muted">{(task.folders || []).length ? "Or add a link / a note here" : `Images, videos, PDFs — up to ${MAX_FILE_MB} MB each`}</p>
               </div>
             </>
           )}

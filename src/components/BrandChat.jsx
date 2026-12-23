@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_FILE, MAX_FILE_MB } from "@/lib/fileLimit";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Icon from "@/components/Icon";
 import ImageViewer from "@/components/ImageViewer";
@@ -254,10 +255,10 @@ export default function BrandChat({ brandId, brandName, side, meId, meName, init
   const addFiles = (list) => {
     const all = [...(list || [])];
     const picked = all.filter((f) => f.size > 0);
-    const big = picked.find((f) => f.size > 50 * 1024 * 1024);
+    const big = picked.find((f) => f.size > MAX_FILE);
     const empty = all.find((f) => !f.size);
-    setError(big ? `${big.name} is over 50 MB. Share it as a Google Drive link instead.` : empty ? `${empty.name || "That file"} is empty or not downloaded on this device yet. Open it once, then attach it.` : "");
-    const ok = picked.filter((f) => f.size <= 50 * 1024 * 1024);
+    setError(big ? `${big.name} is over ${MAX_FILE_MB} MB. Share it as a Google Drive link instead.` : empty ? `${empty.name || "That file"} is empty or not downloaded on this device yet. Open it once, then attach it.` : "");
+    const ok = picked.filter((f) => f.size <= MAX_FILE);
     setFiles((cur) => [...cur, ...ok.map((file) => ({ file, name: file.name || "pasted-image.png", size: file.size, type: file.type, preview: /^image\//.test(file.type) ? URL.createObjectURL(file) : "" }))].slice(0, 10));
     input.current?.focus();
   };
@@ -285,7 +286,7 @@ export default function BrandChat({ brandId, brandName, side, meId, meName, init
         if (outgoing.length > 1) setBusy(`Uploading ${i + 1} of ${outgoing.length}…`);
         const u = await upload(f.name, f.size);
         if (!u.ok) throw new Error(u.error);
-        const { error: upErr } = await putFile(u, f.file);
+        const { error: upErr } = await putFile(u, f.file, undefined, (p) => setBusy(`Uploading ${outgoing.length > 1 ? `${i + 1} of ${outgoing.length}` : ""}… ${p}%`.replace(" …", "…")));
         if (upErr) throw new Error(upErr.message);
         sent.push({ path: u.path, name: f.name, size: f.size, type: f.type });
       }

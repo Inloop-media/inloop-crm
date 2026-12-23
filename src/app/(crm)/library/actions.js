@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { MAX_FILE_MB } from "@/lib/fileLimit";
 import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { headers } from "next/headers";
@@ -44,7 +45,7 @@ export async function libraryUploadUrl(brandId, folder, name, size) {
   if (!isFolder(folder)) return { ok: false, error: "Pick a folder." };
   const { error } = await guard(brandId, folder);
   if (error) return { ok: false, error };
-  if (!(size > 0) || size > LIBRARY_MAX_FILE) return { ok: false, error: "Files must be under 50 MB — add a Google Drive link for bigger ones." };
+  if (!(size > 0) || size > LIBRARY_MAX_FILE) return { ok: false, error: `Files must be under ${MAX_FILE_MB} MB — add a Google Drive link for bigger ones.` };
   const safe = safeFileName(name);
   const path = `library/${brandId}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error: e } = await db().storage.from(BUCKET).createSignedUploadUrl(path);

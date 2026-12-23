@@ -1,4 +1,5 @@
 import "server-only";
+import { MAX_FILE } from "@/lib/fileLimit";
 import { db } from "@/lib/supabase/server";
 import { headsTeam, isExecHead } from "@/lib/permissions";
 import { mediaLinks } from "@/lib/media";
@@ -13,7 +14,7 @@ export const LIBRARY_FOLDERS = [
   { id: "other", label: "Other", icon: "list", hint: "Anything else", presets: [] },
 ];
 const BUCKET = "lead-docs";
-export const LIBRARY_MAX_FILE = 50 * 1024 * 1024;
+export const LIBRARY_MAX_FILE = MAX_FILE;
 export const canManageLibrary = (me) => me.role === "admin" || me.role === "ops";
 /** Deleting from the library (files and folders): only admin, the CBOs and managers who run a group. */
 export const canDeleteLibrary = (me) => me.role === "admin" || isExecHead(me) || headsTeam(me);

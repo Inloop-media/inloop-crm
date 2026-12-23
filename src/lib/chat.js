@@ -1,4 +1,5 @@
 import "server-only";
+import { MAX_FILE, MAX_FILE_MB } from "@/lib/fileLimit";
 import { after } from "next/server";
 import { db } from "@/lib/supabase/server";
 import { groupMemberIds, pushTo, staffIds } from "@/lib/push";
@@ -12,7 +13,7 @@ import { safeFileName } from "@/lib/fileName";
 
 const BUCKET = "lead-docs";
 const MAX_TEXT = 4000;
-export const CHAT_MAX_FILE = 50 * 1024 * 1024;
+export const CHAT_MAX_FILE = MAX_FILE;
 export const CLIENT = "client";
 
 export const chatChannel = (brandId) => `chat-${brandId}`;
@@ -61,7 +62,7 @@ export async function loadChat(brandId, limit = 400) {
 
 /** Upload URL for a file going into this brand's chat. */
 export async function chatUploadUrl(brandId, fileName, size) {
-  if (!(size > 0) || size > CHAT_MAX_FILE) return { ok: false, error: "Files must be under 50 MB." };
+  if (!(size > 0) || size > CHAT_MAX_FILE) return { ok: false, error: `Files must be under ${MAX_FILE_MB} MB.` };
   const safe = safeFileName(fileName);
   const path = `chat/${brandId}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);

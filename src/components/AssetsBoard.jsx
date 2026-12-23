@@ -1,6 +1,7 @@
 "use client";
 // Brand assets: company profiles, presentations and past work for pitching. Sales open or download
 // them; admin and the sales head add or remove them.
+import { MAX_FILE_MB } from "@/lib/fileLimit";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -35,7 +36,7 @@ function AddAsset() {
         setBusy("Uploading…");
         const u = await assetUploadUrl(file.name, file.size);
         if (!u.ok) throw new Error(u.error);
-        const { error: upErr } = await putFile(u, file);
+        const { error: upErr } = await putFile(u, file, undefined, (p) => setBusy(`Uploading… ${p}%`));
         if (upErr) throw new Error(upErr.message);
         up = { path: u.path, fileName: file.name, size: file.size };
       }
@@ -81,7 +82,7 @@ function AddAsset() {
               <div>
                 <label className="label">File</label>
                 <input type="file" onChange={(e) => setFile(e.target.files?.[0] || null)} className="block w-full text-[13px] file:mr-3 file:rounded-full file:border-0 file:bg-panel-2 file:px-3 file:py-1.5 file:text-[12.5px]" />
-                <p className="mt-1.5 text-[11.5px] text-muted">PDF, deck, image or video — up to 100 MB. Or paste a link instead:</p>
+                <p className="mt-1.5 text-[11.5px] text-muted">PDF, deck, image or video — up to {MAX_FILE_MB} MB. Or paste a link instead:</p>
                 <input className="field mt-1.5" placeholder="https://drive.google.com/…  or a Behance / website link" value={f.url} onChange={set("url")} disabled={!!file} />
               </div>
               <div>

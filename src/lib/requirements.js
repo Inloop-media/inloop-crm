@@ -1,4 +1,5 @@
 import "server-only";
+import { MAX_FILE, MAX_FILE_MB } from "@/lib/fileLimit";
 import { after } from "next/server";
 import { db } from "@/lib/supabase/server";
 import { pushTo } from "@/lib/push";
@@ -30,7 +31,7 @@ export const REQ_CATEGORIES = [
 export const OPEN_REQ = ["open", "in_progress"];
 const isStaff = (m) => m.role === "admin" || m.role === "ops";
 const BUCKET = "lead-docs";
-export const REQ_MAX_FILE = 50 * 1024 * 1024;
+export const REQ_MAX_FILE = MAX_FILE;
 const FIELDS = "*, from:members!requirements_from_id_fkey(id, name), to:members!requirements_to_id_fkey(id, name)";
 
 /** People `me` can send a requirement to (heads and team leads above them; heads ↔ heads). */
@@ -84,7 +85,7 @@ async function signFiles(items) {
 
 /** The person asking uploads a reference document, before the requirement exists (it's sent with it). */
 export async function reqRefUploadUrl(me, fileName, size) {
-  if (!(size > 0) || size > REQ_MAX_FILE) return { ok: false, error: `"${String(fileName || "File").slice(0, 80)}" can't be attached — files must be under 50 MB.` };
+  if (!(size > 0) || size > REQ_MAX_FILE) return { ok: false, error: `"${String(fileName || "File").slice(0, 80)}" can't be attached — files must be under ${MAX_FILE_MB} MB.` };
   const safe = safeFileName(fileName);
   const path = `${refPrefix(me.id)}${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
@@ -98,7 +99,7 @@ export async function reqUploadUrl(me, id, fileName, size) {
   const { data: r } = await db().from("requirements").select("id, to_id").eq("id", id).maybeSingle();
   if (!r) return { ok: false, error: "Requirement not found." };
   if (r.to_id !== me.id && !isStaff(me)) return { ok: false, error: "Only the person it was sent to can upload." };
-  if (!(size > 0) || size > REQ_MAX_FILE) return { ok: false, error: "Files must be under 50 MB." };
+  if (!(size > 0) || size > REQ_MAX_FILE) return { ok: false, error: `Files must be under ${MAX_FILE_MB} MB.` };
   const safe = safeFileName(fileName);
   const path = `req/${id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
   const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);

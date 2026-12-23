@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_FILE, MAX_FILE_MB } from "@/lib/fileLimit";
 import { useEffect, useRef, useState } from "react";
 import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
@@ -9,7 +10,7 @@ import { editChat, findTasks } from "@/app/(crm)/chat/actions";
 // The message box: text with @mentions (type @ and pick someone), files (button, paste or drop), a task
 // card ("Share a task"), Enter to send, Shift+Enter for a new line. Also edits a message in place.
 
-const MAX = 50 * 1024 * 1024;
+const MAX = MAX_FILE;
 
 /** Files and messages: a plain request, so it still finishes if you open another chat meanwhile (see api/chat). */
 async function post(body) {
@@ -94,7 +95,7 @@ export default function Composer({ channelId, parentId = null, people, meId, pla
     const picked = all.filter((f) => f.size > 0);
     const big = picked.find((f) => f.size > MAX);
     const empty = all.find((f) => !f.size);
-    setError(big ? `${big.name} is over 50 MB. Share it as a Google Drive link instead.` : empty ? `${empty.name || "That file"} is empty or not downloaded on this device yet. Open it once, then attach it.` : "");
+    setError(big ? `${big.name} is over ${MAX_FILE_MB} MB. Share it as a Google Drive link instead.` : empty ? `${empty.name || "That file"} is empty or not downloaded on this device yet. Open it once, then attach it.` : "");
     setFiles((cur) => [...cur, ...picked.filter((f) => f.size <= MAX).map((file) => ({ file, name: file.name || "pasted-image.png", size: file.size, type: file.type, preview: /^image\//.test(file.type) ? URL.createObjectURL(file) : "" }))].slice(0, 10));
     input.current?.focus();
   };
@@ -144,7 +145,7 @@ export default function Composer({ channelId, parentId = null, people, meId, pla
         setBusy(outgoing.length > 1 ? `Uploading ${i + 1} of ${outgoing.length}…` : `Uploading ${f.name}…`);
         const u = await post({ op: "upload", channelId, name: f.name, size: f.size });
         if (!u.ok) throw new Error(u.error);
-        const { error: upErr } = await putFile(u, f.file);
+        const { error: upErr } = await putFile(u, f.file, undefined, (p) => setBusy(`Uploading ${outgoing.length > 1 ? `${i + 1} of ${outgoing.length}` : f.name}… ${p}%`));
         if (upErr) throw new Error(upErr.message);
         sent.push({ path: u.path, name: f.name, size: f.size, type: f.type });
       }

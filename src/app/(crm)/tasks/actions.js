@@ -1,6 +1,7 @@
 "use server";
 
 import { brandFolders, driveConnection, ensurePath } from "@/lib/drive";
+import { MAX_FILE, MAX_FILE_MB } from "@/lib/fileLimit";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireMember } from "@/lib/auth";
@@ -19,7 +20,6 @@ import { safeFileName } from "@/lib/fileName";
 const str = (v, max = 4000) => String(v ?? "").trim().slice(0, max);
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
 const BUCKET = "lead-docs";
-const MAX_FILE = 50 * 1024 * 1024;
 
 /** "2026-11-20" or "2026-11-20T18:00" (India time) → ISO; end of day when no time is given. */
 function dueAt(v) {
@@ -689,7 +689,7 @@ export async function startTaskUpload(id, fileName, size) {
   const me = await requireMember();
   const task = await loadTask(id);
   if (!(await canAddFiles(me, task))) return { ok: false, error: "This task isn't yours." };
-  if (!(size > 0) || size > MAX_FILE) return { ok: false, error: "Files must be under 50 MB for now — add bigger videos as a link." };
+  if (!(size > 0) || size > MAX_FILE) return { ok: false, error: `Files must be under ${MAX_FILE_MB} MB — add bigger videos as a link.` };
   const safe = safeFileName(fileName);
   const path = `tasks/${task.id}/${Date.now()}-${safe}`;
   const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
