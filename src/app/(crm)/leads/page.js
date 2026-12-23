@@ -13,6 +13,8 @@ import { CLOSED_STATUSES, STATUS_NAMES } from "@/lib/constants";
 import { canAddLead, canImportLeads, canSeeAllLeads, canSeeLeads, isSalesHead, salesTeam, statusOptions } from "@/lib/permissions";
 
 export const metadata = { title: "Leads" };
+// Kept in the browser for 5 minutes, reloaded quietly when something on it changed (src/lib/pageCache.js)
+export const unstable_dynamicStaleTime = 300;
 const nowMs = () => Date.now();
 
 /** One small chip with a count — the compact stage / follow-up filters. */

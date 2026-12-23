@@ -14,6 +14,8 @@ import { ReviewPill } from "@/components/CalendarReview";
 import { canAssignTasks, canEditCalendar, canSeeBrands, canSeeCalendar, canLockCalendar, canDeleteCalendar, canSetPlan } from "@/lib/permissions";
 
 export const metadata = { title: "Content calendar" };
+// Kept in the browser for 5 minutes, reloaded quietly when something on it changed (src/lib/pageCache.js)
+export const unstable_dynamicStaleTime = 300;
 
 const href = (p) => {
   const q = new URLSearchParams(Object.entries(p).filter(([, v]) => v));

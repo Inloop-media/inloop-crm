@@ -8,6 +8,8 @@ import { loadItems, monthLabel, shiftMonth, validMonth } from "@/lib/calendar";
 import { canDeleteCalendar, canEditCalendar, canSeeCalendar } from "@/lib/permissions";
 
 export const metadata = { title: "Content sheet" };
+// Kept in the browser for 5 minutes, reloaded quietly when something on it changed (src/lib/pageCache.js)
+export const unstable_dynamicStaleTime = 300;
 
 // The fields a row carries into the grid (a calendar post, or a free tab's row data)
 const pick = (p) => ({

@@ -3,7 +3,8 @@
 // a post, answered a requirement…), this tab quietly reloads its data. Typing and open pop-ups are kept.
 // If the tab was hidden, it catches up as soon as it's looked at again.
 import { useEffect, useRef } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { noteChange, noteReload, openedOld } from "@/lib/pageCache";
 import { createClient } from "@/lib/supabase/browser";
 
 // Which kinds of change each page shows. A ping only reloads the page you're on if it shows that kind of
@@ -69,10 +70,19 @@ export function onLive(scopes, fn) {
 export default function LiveRefresh({ meId = "" }) {
   const router = useRouter();
   const path = usePathname();
+  const search = useSearchParams().toString();
+  const url = search ? `${path}?${search}` : path;
   const here = useRef(path);
+  const hereUrl = useRef(url);
   useEffect(() => {
     here.current = path;
-  }, [path]);
+    hereUrl.current = url;
+    // Back on a page that changed while I was elsewhere: its kept copy is on screen, reload it quietly
+    if (openedOld(url)) {
+      noteReload(url);
+      router.refresh();
+    }
+  }, [path, url, router]);
   const timer = useRef(null);
   const missed = useRef(false);
 
@@ -80,6 +90,8 @@ export default function LiveRefresh({ meId = "" }) {
     const sb = createClient();
     const reload = ({ payload } = {}) => {
       window.dispatchEvent(new CustomEvent("crm-live", { detail: payload || {} }));
+      // Pages kept from earlier that show this: reloaded when I go back to them (my own action already dropped them)
+      if (!(meId && payload?.by === meId && document.hasFocus())) noteChange((p) => p !== here.current && shows(p, payload?.scope) && concerns(p, payload, meId));
       if (!shows(here.current, payload?.scope)) return; // this page doesn't show that kind of thing
       if (!concerns(here.current, payload, meId)) return; // someone else's work
       if (document.hidden) {
@@ -91,7 +103,10 @@ export default function LiveRefresh({ meId = "" }) {
       if (meId && payload?.by === meId && document.hasFocus()) return;
       clearTimeout(timer.current);
       // A few changes often come together — reload once
-      timer.current = setTimeout(() => router.refresh(), 1500);
+      timer.current = setTimeout(() => {
+        noteReload(hereUrl.current);
+        router.refresh();
+      }, 1500);
     };
     const ch = sb.channel("crm-live").on("broadcast", { event: "changed" }, reload).subscribe();
     let hiddenAt = 0;
@@ -103,6 +118,7 @@ export default function LiveRefresh({ meId = "" }) {
       // Back on the tab: catch up if something changed meanwhile (or it was away for a while)
       if (missed.current || (hiddenAt && Date.now() - hiddenAt > 15 * 60e3)) {
         missed.current = false;
+        noteReload(hereUrl.current);
         router.refresh();
       }
     };

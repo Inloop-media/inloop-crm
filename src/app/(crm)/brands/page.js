@@ -16,6 +16,8 @@ import { unreadCounts } from "@/lib/chat";
 import { canOnboard, canSeeBrands } from "@/lib/permissions";
 
 export const metadata = { title: "Brands" };
+// Kept in the browser for 5 minutes, reloaded quietly when something on it changed (src/lib/pageCache.js)
+export const unstable_dynamicStaleTime = 300;
 
 export default async function BrandsPage({ searchParams }) {
   const me = await requireMember(canSeeBrands);

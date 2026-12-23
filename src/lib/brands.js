@@ -127,8 +127,11 @@ export const celebration = (name) => ({
 
 /** Celebrations this member hasn't seen yet (newest first). */
 export async function unseenCelebrations(me) {
-  const { data: m } = await db().from("members").select("celebrations_seen_at").eq("id", me.id).maybeSingle();
-  if (!m) return [];
-  const { data } = await db().from("celebrations").select("id, title, body, created_at, brand_id").gt("created_at", m.celebrations_seen_at).order("created_at", { ascending: false }).limit(3);
-  return data || [];
+  const [{ data: m }, { data }] = await Promise.all([
+    db().from("members").select("celebrations_seen_at").eq("id", me.id).maybeSingle(),
+    db().from("celebrations").select("id, title, body, created_at, brand_id").order("created_at", { ascending: false }).limit(3),
+  ]);
+  if (!m?.celebrations_seen_at) return [];
+  const seen = Date.parse(m.celebrations_seen_at);
+  return (data || []).filter((c) => Date.parse(c.created_at) > seen);
 }

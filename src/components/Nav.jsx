@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { searchLeads } from "@/app/(crm)/actions";
+import { isKept, noteLoad } from "@/lib/pageCache";
 
 const isActive = (path, href) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));
 const activeItem = (path, items) => items.filter((it) => isActive(path, it.href)).sort((a, b) => b.href.length - a.href.length)[0];
@@ -58,7 +59,9 @@ function toggleFold() {
  */
 export function Sidebar({ groups, bottom }) {
   const path = usePathname();
-  const router = useRouter();
+  const [ahead, setAhead] = useState("");
+  const rest = useRef(null);
+  useEffect(() => () => clearTimeout(rest.current), []);
   const fold = useFold();
   const withUnread = useChatUnread(groups);
   const current = activeItem(path, groups.flatMap((g) => g.items));
@@ -81,8 +84,13 @@ export function Sidebar({ groups, bottom }) {
                 <Link
                   key={it.href}
                   href={it.href}
-                  // Start loading the page as soon as the mouse is on it
-                  onMouseEnter={() => router.prefetch(it.href)}
+                  // The mouse resting on a link loads the whole page ahead (passing over it doesn't)
+                  prefetch={ahead === it.href ? true : null}
+                  onMouseEnter={() => {
+                    clearTimeout(rest.current);
+                    if (isKept(it.href) && it.href !== path) rest.current = setTimeout(() => (noteLoad(it.href), setAhead(it.href)), 120);
+                  }}
+                  onMouseLeave={() => clearTimeout(rest.current)}
                   onClick={() => setClicked(it.href)}
                   title={fold ? it.label : undefined}
                   className={`group relative flex items-center gap-2.5 rounded-lg py-2 text-[13px] transition ${fold ? "justify-center px-0" : "px-2.5"} ${

@@ -20,6 +20,8 @@ import { listCampaigns } from "@/lib/campaigns";
 import CampaignNew, { CampaignStatus } from "@/components/CampaignNew";
 
 export const metadata = { title: "Tasks" };
+// Kept in the browser for 5 minutes, reloaded quietly when something on it changed (src/lib/pageCache.js)
+export const unstable_dynamicStaleTime = 300;
 /** The brands in a list of tasks, for the brand filter. */
 const brandsOf = (tasks) => [...new Map(tasks.filter((t) => t.brand).map((t) => [t.brand.id, { id: t.brand.id, name: t.brand.name }])).values()].sort((a, b) => a.name.localeCompare(b.name));
 const nowMs = () => Date.now();

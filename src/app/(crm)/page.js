@@ -156,6 +156,8 @@ function Side({ me, desk = false }) {
 }
 
 export const metadata = { title: "Dashboard" };
+// Kept in the browser for 5 minutes, reloaded quietly when something on it changed (src/lib/pageCache.js)
+export const unstable_dynamicStaleTime = 300;
 
 /** Co-founders (Udit — CBO, Krrish — COO) and managers: their teams' work — what to check, what's late, how each brand is doing. */
 async function ExecDashboard({ me, sp }) {

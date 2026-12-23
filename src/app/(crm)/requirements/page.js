@@ -8,6 +8,8 @@ import { listMakers } from "@/lib/tasks";
 import { OPEN_REQ, listRequirements, memberNames, passTargets, recipients, requirementCounts } from "@/lib/requirements";
 
 export const metadata = { title: "Requirements" };
+// Kept in the browser for 5 minutes, reloaded quietly when something on it changed (src/lib/pageCache.js)
+export const unstable_dynamicStaleTime = 300;
 
 export default async function RequirementsPage({ searchParams }) {
   const sp = await searchParams;

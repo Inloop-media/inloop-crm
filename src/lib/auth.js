@@ -8,6 +8,7 @@ import { operationsHeadIds, runsGroup, teamLeadIdsOf, titleOf } from "@/lib/grou
 // Everything except the Google refresh token, which never leaves the server helpers in lib/google.js
 export const MEMBER_FIELDS = "id, email, name, role, active, created_at, calendar_connected_at";
 const GMAIL_FIELDS = `${MEMBER_FIELDS}, gmail_connected_at, gmail_address`;
+const WITH_GROUPS = ", group_members(group:groups(id, name, kind))";
 const BASE_MEMBER_FIELDS = "id, email, name, role, active, created_at";
 
 const adminEmails = () =>
@@ -23,7 +24,9 @@ const adminEmails = () =>
 export async function memberForEmail(email, fullName) {
   const e = String(email || "").trim().toLowerCase();
   if (!e) return null;
-  let { data: found, error } = await db().from("members").select(GMAIL_FIELDS).eq("email", e).maybeSingle();
+  // The person and their groups in one question: this runs on every click
+  let { data: found, error } = await db().from("members").select(GMAIL_FIELDS + WITH_GROUPS).eq("email", e).maybeSingle();
+  if (error) ({ data: found, error } = await db().from("members").select(GMAIL_FIELDS).eq("email", e).maybeSingle());
   // Before migration 050 (Gmail): without the Gmail fields
   if (error && /gmail_/.test(error.message)) ({ data: found, error } = await db().from("members").select(MEMBER_FIELDS).eq("email", e).maybeSingle());
   if (error && /calendar_connected_at/.test(error.message)) {
@@ -41,10 +44,11 @@ export async function memberForEmail(email, fullName) {
     member = data;
   }
   if (!member || !member.active) return null;
-  const [groups, { led, lead, opsHead, title }] = await Promise.all([groupsOf(member.id), ledGroupsOf(member.id)]);
+  const { group_members: inGroups, ...row } = member;
+  const [groups, { led, lead, opsHead, title }] = await Promise.all([inGroups ? inGroups.map((r) => r.group).filter(Boolean) : groupsOf(member.id), ledGroupsOf(member.id)]);
   // team: everyone in the groups this person heads (empty for people who head nothing)
   const team = [...new Set(led.flatMap((g) => g.memberIds))].filter((id) => id !== member.id);
-  return { ...member, groups, ledGroups: led, leadGroups: lead, team, opsHead, title };
+  return { ...row, groups, ledGroups: led, leadGroups: lead, team, opsHead, title };
 }
 
 /**
