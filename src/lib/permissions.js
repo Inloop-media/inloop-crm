@@ -105,6 +105,8 @@ export const canEditCalendar = (me) => isStaff(me) || isExecHead(me) || isStrate
 /** Team lead of the designers or video editors (Ananya): sees what's planned (read-only). */
 export const isCreativeLead = (me) => (me.leadGroups || []).some((g) => g.kind === "design" || g.kind === "video");
 export const canSeeCalendar = (me) => canEditCalendar(me) || isSocial(me) || isCreativeLead(me);
+/** Whoever sees the content calendar can open the tasks of its posts, to look and download (not to change them). */
+export const canViewTask = (me, t, onCalendar) => canSeeTask(me, t) || (!!onCalendar && canSeeCalendar(me));
 /** Marking a client-approved calendar post as posted: the social team and staff. */
 export const canPostContent = (me) => isStaff(me) || isSocial(me);
 /**

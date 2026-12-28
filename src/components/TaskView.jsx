@@ -248,6 +248,8 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
   const lateDays = lateMs > 0 ? Math.floor(lateMs / 864e5) : -1;
   const heldBy = task.events.find((e) => e.type === "hold")?.actor?.name || "";
   const raws = task.raws || [];
+  // Opened from the content calendar by someone who isn't on the task: look and download only
+  const viewer = !head && !mine && !leadCheck;
   // The day the post goes live on the brand's calendar (tasks given from the content calendar)
   const postOn = postDateOf(task);
   const waitingRaw = raws.filter((r) => !rawReady(r));
@@ -455,7 +457,7 @@ export default function TaskView({ task, head, mine, leadCheck = false, ask = { 
                   </div>
                 </details>
               )}
-              <HoldPanel task={task} heldBy={heldBy} />
+              {viewer ? <p className="text-center text-[12.5px] text-muted">You can see this task and download its files. {task.assignee ? `${task.assignee.name.split(" ")[0]} has it.` : ""}</p> : <HoldPanel task={task} heldBy={heldBy} />}
               <AskPanel taskId={task.id} status={task.status} late={lateDays >= 0} targets={ask.targets} asks={ask.list} />
             </div>
           </Card>

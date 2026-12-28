@@ -3,7 +3,7 @@ import { db } from "@/lib/supabase/server";
 import { fileLinks } from "@/lib/fileLinks";
 import { pushTo } from "@/lib/push";
 import { MAKER_KINDS, OPEN_TASK, taskKindLabel } from "@/lib/constants";
-import { canAssignTasks, canSeeTask, headsTeam, leadTeam, myTeam, reviewRights } from "@/lib/permissions";
+import { canAssignTasks, canViewTask, headsTeam, leadTeam, myTeam, reviewRights } from "@/lib/permissions";
 import { cboIds, operationsHeadIds, runnersOf, teamLeadIdsOf } from "@/lib/groups";
 import { listGroups } from "@/lib/leads";
 import { mediaLinks } from "@/lib/media";
@@ -89,7 +89,7 @@ export async function listTasks(me, { view = "mine", brandId, status } = {}) {
 export async function getTask(me, id) {
   if (!isUuid(id)) return null;
   const { data: t } = await db().from("tasks").select(TASK_FIELDS).eq("id", id).maybeSingle();
-  if (!t || !canSeeTask(me, t)) return null;
+  if (!t || !canViewTask(me, t, [t.calendar].flat().some(Boolean))) return null;
   const [flagged] = await withLeadFlags([t]);
   Object.assign(t, flagged);
   // A shoot shows the reference files of the post it's for, so Production has the same brief

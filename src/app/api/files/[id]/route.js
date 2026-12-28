@@ -1,7 +1,7 @@
 import { getCurrentMember } from "@/lib/auth";
 import { getCurrentClient } from "@/lib/clients";
 import { driveFile, driveThumb } from "@/lib/drive";
-import { canSeeBrands, canSeeTask } from "@/lib/permissions";
+import { canSeeBrands, canSeeCalendar, canSeeTask, canViewTask } from "@/lib/permissions";
 import { db } from "@/lib/supabase/server";
 
 // Big downloads take a while to pass through
@@ -12,11 +12,19 @@ const MAX_BYTES = 100 * 1024 * 1024;
 const text = (msg, status) => new Response(msg, { status, headers: { "Cache-Control": "no-store" } });
 const TASK = "id, status, revision, brand_id, assignee_id, assigned_by, for_task_id";
 
+/** Can they open this task: their own work, or a post on the content calendar they can see. */
+async function canOpen(me, task) {
+  if (canSeeTask(me, task)) return true;
+  if (!canSeeCalendar(me)) return false;
+  const { count } = await db().from("calendar_items").select("id", { count: "exact", head: true }).eq("task_id", task.id);
+  return canViewTask(me, task, count > 0);
+}
+
 /** The people who see the task, the ones waiting on it (raw footage), and the client once it's with them. */
 async function allowed(file, task) {
   const me = await getCurrentMember();
   if (me) {
-    if (canSeeTask(me, task) || (task.status === "done" && canSeeBrands(me))) return true;
+    if ((task.status === "done" && canSeeBrands(me)) || (await canOpen(me, task))) return true;
     // Production shooting for this task sees its brief's reference files
     if (file.role === "reference") {
       const { count } = await db().from("tasks").select("id", { count: "exact", head: true }).eq("for_task_id", task.id).eq("assignee_id", me.id);
@@ -24,7 +32,7 @@ async function allowed(file, task) {
     }
     if (!task.for_task_id || file.role !== "deliverable") return false;
     const { data: parent } = await db().from("tasks").select(TASK).eq("id", task.for_task_id).maybeSingle();
-    return Boolean(parent && canSeeTask(me, parent));
+    return Boolean(parent && (await canOpen(me, parent)));
   }
   const client = await getCurrentClient();
   return Boolean(client && client.brand.id === task.brand_id && ["sent_to_client", "done"].includes(task.status) && file.role === "deliverable" && file.revision === task.revision);
