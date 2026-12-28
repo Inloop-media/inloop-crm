@@ -6,7 +6,7 @@ import Icon from "@/components/Icon";
 import { putFile } from "@/lib/putFile";
 import { canAddDoc, canRemoveDoc, canTakeBack, DOC_KINDS, DOCS_EDITABLE, IMAGE_EXT, PROPOSAL_STAGES } from "@/lib/constants";
 import { fmtDateTime } from "@/lib/format";
-import { addDocument, approveDeck, pickUpBrief, removeDocument, requestDeckChanges, retryStep, saveCommercials, startUpload, submitForCrl, takeBackDocuments } from "@/app/(crm)/briefs/actions";
+import { addDocument, approveDeck, pickUpBrief, removeDocument, reopenDeck, requestDeckChanges, retryStep, saveCommercials, startUpload, submitForCrl, takeBackDocuments } from "@/app/(crm)/briefs/actions";
 import FileThumb from "@/components/FileThumb";
 
 const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -209,6 +209,8 @@ function DeckReview({ p, deck, canReview }) {
   const [feedback, setFeedback] = useState("");
   const [commercials, setCommercials] = useState(p.commercials || "");
   const [editCommercials, setEditCommercials] = useState(false);
+  // Something is written: it can only be sent to the bot. Approving would throw it away.
+  const written = Boolean(feedback.trim()) || (editCommercials && commercials.trim() !== (p.commercials || "").trim());
   return (
     <section className="tint-lavender rounded-2xl p-5">
       <div className="flex flex-wrap items-center gap-3">
@@ -259,12 +261,18 @@ function DeckReview({ p, deck, canReview }) {
               </button>
             )}
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => run(() => approveDeck(p.lead_id))} disabled={pending} className="btn-primary">
-                <Icon name="check" size={14} /> Approve deck
-              </button>
-              <button disabled={pending || feedback.trim().length < 3} className="btn-ghost">
-                <Icon name="sparkle" size={14} /> {pending ? "Sending…" : "Send changes to the bot"}
-              </button>
+              {written ? (
+                <>
+                  <button disabled={pending || feedback.trim().length < 3} className="btn-primary">
+                    <Icon name="sparkle" size={14} /> {pending ? "Sending…" : "Send changes to the bot"}
+                  </button>
+                  <span className="text-xs text-ink/60">{feedback.trim().length < 3 ? "Write what should change above." : "To approve the deck as it is, clear what you wrote."}</span>
+                </>
+              ) : (
+                <button type="button" onClick={() => run(() => approveDeck(p.lead_id))} disabled={pending} className="btn-primary">
+                  <Icon name="check" size={14} /> Approve deck
+                </button>
+              )}
             </div>
           </form>
           {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}
@@ -330,6 +338,11 @@ export default function ProposalWorkspace({ proposal: p, canPick, canWork, canCo
             {stage.error && (p.error || "The bot reported an error.")}
           </div>
         </div>
+        {canCommercials && p.stage === "done" && (
+          <button onClick={() => run(() => reopenDeck(p.lead_id))} disabled={pending} className="btn-ghost">
+            {pending ? "One moment…" : "Ask for changes"}
+          </button>
+        )}
         {canPick && (
           <button onClick={() => run(() => pickUpBrief(p.lead_id))} disabled={pending} className="btn-primary">
             {pending ? "Picking up…" : "Pick up this brief"}

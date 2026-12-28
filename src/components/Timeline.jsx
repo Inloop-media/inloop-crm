@@ -75,6 +75,8 @@ export const describe = (e) => {
           {e.data?.text ? <span className="mt-1 block whitespace-pre-wrap text-ink/80">{e.data.text}</span> : null}
         </>
       );
+    case "proposal_reopened":
+      return "Proposal deck opened again for changes";
     case "proposal_done":
       return <span className="text-emerald-300">Proposal deck ready</span>;
     case "onboarding_started":

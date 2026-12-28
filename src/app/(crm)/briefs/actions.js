@@ -204,6 +204,25 @@ export async function approveDeck(leadId) {
   return { ok: true };
 }
 
+/** Approved too early? Back to review, so changes can be sent to the bot. The deck itself stays as it is. */
+export async function reopenDeck(leadId) {
+  const me = await requireMember();
+  if (!canEnterCommercials(me)) return { ok: false, error: "Only admins can open the deck again." };
+  const p = await loadProposal(leadId);
+  if (!p) return { ok: false, error: "No proposal for this lead yet." };
+  const { data, error } = await db()
+    .from("proposals")
+    .update({ stage: "proposal_review", done_at: null, updated_at: new Date().toISOString() })
+    .eq("lead_id", leadId)
+    .eq("stage", "done")
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  if (!data.length) return { ok: false, error: "This proposal just moved on — refresh the page." };
+  await addEvents(leadId, me.id, [{ type: "proposal_reopened" }]);
+  refresh(leadId);
+  return { ok: true };
+}
+
 /** Admin asks for changes → the bot rebuilds the deck as the next version with this feedback. */
 export async function requestDeckChanges(leadId, feedback, commercials) {
   const me = await requireMember();
