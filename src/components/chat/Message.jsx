@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { tagsEveryone } from "@/lib/mentionAll";
 import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
 import { Attachments, Linkified } from "@/components/BrandChat";
@@ -57,10 +58,12 @@ function TaskCard({ task }) {
 /** Text with links, and @mentions of these people highlighted. */
 export function RichText({ text, people, meId }) {
   const tagged = (people || []).filter((p) => p.name && text.includes(`@${p.name}`)).sort((a, b) => b.name.length - a.name.length);
-  if (!tagged.length) return <Linkified text={text} />;
-  const re = new RegExp(`(${tagged.map((p) => `@${p.name}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
+  const all = tagsEveryone(text);
+  if (!tagged.length && !all) return <Linkified text={text} />;
+  const names = tagged.map((p) => `@${p.name}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`(${[...names, ...(all ? ["@[aA][lL][lL]\\b"] : [])].join("|")})`, "g");
   return text.split(re).map((part, i) => {
-    const p = tagged.find((x) => `@${x.name}` === part);
+    const p = tagged.find((x) => `@${x.name}` === part) || (all && /^@all$/i.test(part) ? { id: meId } : null);
     if (!p) return <Linkified key={i} text={part} />;
     return (
       <span key={i} className={`rounded px-0.5 font-medium ${p.id === meId ? "bg-amber-400/20 text-amber-300" : "bg-brand/15 text-brand"}`}>

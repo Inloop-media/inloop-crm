@@ -2,6 +2,7 @@ import "server-only";
 import { MAX_FILE, MAX_FILE_MB } from "@/lib/fileLimit";
 import { cache } from "react";
 import { after } from "next/server";
+import { tagsEveryone } from "@/lib/mentionAll";
 import { db } from "@/lib/supabase/server";
 import { pushTo } from "@/lib/push";
 import { dmContacts } from "@/lib/dm";
@@ -372,7 +373,9 @@ export async function send(me, channelId, { body, attachments, parentId, taskId,
   if (!text && !files.length && !task) return { ok: false, error: "Write a message first." };
   const people = await memberIdsOf(ch.id);
   const inChannel = new Set(people.map((p) => p.member_id));
-  const tagged = [...new Set((Array.isArray(mentions) ? mentions : []).filter((id) => isUuid(id) && inChannel.has(id) && id !== me.id))];
+  // @all tags everyone here
+  const asked = tagsEveryone(text) ? [...inChannel] : Array.isArray(mentions) ? mentions : [];
+  const tagged = [...new Set(asked.filter((id) => isUuid(id) && inChannel.has(id) && id !== me.id))];
 
   const { data: row, error: e } = await db()
     .from("chat_messages")
@@ -392,7 +395,7 @@ export async function send(me, channelId, { body, attachments, parentId, taskId,
   await ping([...inChannel], { c: ch.id, t: parent?.id || null });
 
   // Who gets a phone notification: DMs → the others; @mentions; a thread → its starter and the people in it;
-  // announcements → everyone. Muted channels only notify on @mentions.
+  // announcements → everyone. Muted channels only notify on @mentions (and @all).
   const muted = new Set(people.filter((p) => p.muted).map((p) => p.member_id));
   let notify = [...tagged];
   if (ch.kind !== "channel") notify.push(...people.map((p) => p.member_id).filter((id) => !muted.has(id)));

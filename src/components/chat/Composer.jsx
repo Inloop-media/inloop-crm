@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import Icon from "@/components/Icon";
 import { Avatar } from "@/components/ui";
 import { putFile } from "@/lib/putFile";
+import { ALL } from "@/lib/mentionAll";
 import { editChat, findTasks } from "@/app/(crm)/chat/actions";
 
 // The message box: text with @mentions (type @ and pick someone), files (button, paste or drop), a task
@@ -88,7 +89,9 @@ export default function Composer({ channelId, parentId = null, people, meId, pla
   }, [editing, text]);
 
   const others = (people || []).filter((p) => p.id !== meId);
-  const matches = tag ? others.filter((p) => p.name.toLowerCase().includes(tag.q.toLowerCase())).slice(0, 6) : [];
+  // "@all" comes first, wherever there is more than one other person
+  const everyone = others.length > 1 && tag && ALL.startsWith(tag.q.toLowerCase()) ? [{ id: ALL, name: ALL }] : [];
+  const matches = tag ? [...everyone, ...others.filter((p) => p.name.toLowerCase().includes(tag.q.toLowerCase())).slice(0, 6)] : [];
 
   const addFiles = (list) => {
     const all = [...(list || [])];
@@ -208,7 +211,19 @@ export default function Composer({ channelId, parentId = null, people, meId, pla
           <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Mention someone</div>
           {matches.map((p, i) => (
             <button key={p.id} type="button" onMouseDown={(e) => (e.preventDefault(), pickPerson(p))} className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] ${i === tag.active ? "bg-panel-2" : "hover:bg-panel-2"}`}>
-              <Avatar name={p.name} size={22} /> {p.name}
+              {p.id === ALL ? (
+                <>
+                  <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full bg-brand/15 text-brand">
+                    <Icon name="team" size={12} />
+                  </span>
+                  <span className="font-medium">@all</span>
+                  <span className="text-[11.5px] text-muted">everyone here</span>
+                </>
+              ) : (
+                <>
+                  <Avatar name={p.name} size={22} /> {p.name}
+                </>
+              )}
             </button>
           ))}
         </div>
