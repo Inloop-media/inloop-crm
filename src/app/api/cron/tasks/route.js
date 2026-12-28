@@ -6,6 +6,7 @@ import { workerAuthorised } from "@/lib/worker-auth";
 import { runReminders } from "@/lib/reminders";
 import { calendarReminders } from "@/lib/calendarReminders";
 import { syncBotRuns } from "@/lib/leadBots";
+import { clearOldNotifications } from "@/lib/notifications";
 
 const HOUR = 3600 * 1000;
 
@@ -35,6 +36,7 @@ export async function GET(request) {
   if (new URL(request.url).searchParams.get("dry") === "calendar") return Response.json(await calendarReminders(now, { dry: true }));
   const iso = (t) => new Date(t).toISOString();
 
+  await clearOldNotifications(now).catch(() => {});
   const digests = await runReminders(now);
   // The lead bots start on their own cron (/api/cron/leadbots); here we only collect anything left over
   const linkedin = { leadBots: await syncBotRuns().catch((e) => String(e?.message || e)) };

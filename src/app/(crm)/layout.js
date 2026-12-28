@@ -19,6 +19,7 @@ import { chatUnread } from "@/lib/teamChat";
 import { requirementCounts } from "@/lib/requirements";
 import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
+import { unreadNotifications } from "@/lib/notifications";
 import { listFeeds } from "@/lib/leads";
 import {
   canAssign,
@@ -84,7 +85,7 @@ export default async function CrmLayout({ children }) {
     ).catch(() => ({}));
     return Object.values(unread).reduce((n, c) => n + c, 0);
   };
-  const [tasksCount, feeds, reqs, briefCount, brandMsgs, feedbackCount, theme, celebrations, announcements, leadCount, chatCount] = await Promise.all([
+  const [tasksCount, feeds, reqs, briefCount, brandMsgs, feedbackCount, theme, celebrations, announcements, leadCount, chatCount, unread] = await Promise.all([
     taskBadge(me).catch(() => 0),
     listFeeds(me).catch(() => []),
     requirementCounts(me.id).catch(() => ({ badge: 0 })),
@@ -96,6 +97,7 @@ export default async function CrmLayout({ children }) {
     unseenAnnouncements(me).catch(() => []),
     canSeeLeads(me) ? newLeadsBadge(me).catch(() => 0) : 0,
     chatUnread(me).catch(() => 0),
+    unreadNotifications(me.id).catch(() => []),
   ]);
   // Sidebar groups: your work, sales, clients, admin
   const main = [{ href: "/", label: "Overview", icon: "home" }];
@@ -159,14 +161,14 @@ export default async function CrmLayout({ children }) {
 
   return (
     <div className="min-h-svh md:flex md:h-svh md:flex-col md:gap-2.5 md:p-2.5">
-      <MobileHeader {...profile} />
+      <MobileHeader {...profile} unread={unread} />
       <TopBar
         logo={<Logo />}
         search={canSeeLeads(me)}
         right={
           <>
             <ThemeToggle initial={theme} variant="icon" />
-            <PushSetup variant="circle" />
+            <PushSetup variant="circle" unread={unread} />
             <AvatarMenu {...profile} />
           </>
         }

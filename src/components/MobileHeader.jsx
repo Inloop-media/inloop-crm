@@ -81,7 +81,7 @@ export default function MobileHeader(props) {
           <div className="flex-1">
             <Logo />
           </div>
-          <PushSetup variant="bell" />
+          <PushSetup variant="bell" unread={props.unread} />
           <button onClick={() => setOpen(true)} aria-label="Profile">
             <Me initials={props.initials} />
           </button>

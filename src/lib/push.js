@@ -1,6 +1,7 @@
 import "server-only";
 import webpush from "web-push";
 import { db } from "@/lib/supabase/server";
+import { keepNotification } from "@/lib/notifications";
 
 // Phone / desktop push notifications (Web Push). Each device that turns notifications on is a row in
 // push_subscriptions; the CRM installs as an app from the browser ("Add to Home Screen").
@@ -17,22 +18,22 @@ function configured() {
 }
 
 /**
- * Sends one notification to every device of these members. Never throws.
+ * Sends one notification to every device of these members, and keeps it in their bell. Never throws.
  *   payload: { title, body?, url? (path inside the CRM), tag? (same tag replaces the older one) }
  */
 export async function pushTo(memberIds, payload) {
   const ids = [...new Set((memberIds || []).filter(Boolean))];
-  if (!ids.length || !configured()) return;
+  if (!ids.length) return;
   try {
-    const { data: subs } = await db()
-      .from("push_subscriptions")
-      .select("id, endpoint, p256dh, auth, member:members!inner(active)")
-      .in("member_id", ids)
-      .eq("member.active", true);
+    const { data: people } = await db().from("members").select("id, push_subscriptions(id, endpoint, p256dh, auth)").in("id", ids).eq("active", true);
+    // The bell keeps it for everyone, also those with no device turned on
+    await keepNotification((people || []).map((m) => m.id), payload);
+    if (!configured()) return;
+    const subs = (people || []).flatMap((m) => m.push_subscriptions || []);
     const message = JSON.stringify({ title: payload.title, body: payload.body || "", url: payload.url || "/", tag: payload.tag || "" });
     const gone = [];
     await Promise.allSettled(
-      (subs || []).map((s) =>
+      subs.map((s) =>
         webpush
           .sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, message, { TTL: 24 * 3600 })
           .catch((err) => {

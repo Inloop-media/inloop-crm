@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Icon from "@/components/Icon";
+import NotificationBell from "@/components/NotificationBell";
 import { removePushSubscription, savePushSubscription, sendTestPush } from "@/app/(crm)/actions";
 
 const KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
@@ -107,9 +108,8 @@ const COPY = {
   local: { title: "Notifications only on inloophub.com", text: "This is a local copy of loop — turn notifications on at inloophub.com instead." },
 };
 
-export default function PushSetup({ variant = "card" }) {
+export default function PushSetup({ variant = "card", unread }) {
   const { state, enable, disable, detail } = usePush();
-  const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
 
   // The bell always shows — when this device can't do notifications it says how to get them
@@ -195,23 +195,10 @@ export default function PushSetup({ variant = "card" }) {
     return <div className={`rounded-xl border p-3 ${state === "on" ? "border-line py-2" : "border-brand/25 bg-brand/[0.06]"}`}>{body}</div>;
   }
 
-  // Mobile top bar: a bell that opens the same card
+  // Top bar: the bell with everything the CRM told you; this device's pop-up settings sit at the foot
   return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen((o) => !o)}
-        title="Notifications"
-        className={`relative grid h-10 w-10 place-items-center rounded-full transition ${variant === "circle" ? "h-9 w-9 rounded-lg border border-line bg-panel-2 text-muted hover:text-ink" : open ? "bg-panel-2 text-ink" : "text-muted hover:bg-panel-2 hover:text-ink"}`}
-      >
-        <Icon name="bell" size={17} />
-        {state !== "on" && <span className={`absolute h-2 w-2 rounded-full bg-brand ring-2 ring-panel ${variant === "circle" ? "right-1.5 top-1.5" : "right-2 top-2"}`} />}
-      </button>
-      {open && (
-        <>
-          <button aria-label="Close" onClick={() => setOpen(false)} className="fixed inset-0 z-30 cursor-default" />
-          <div className="rise absolute right-0 top-12 z-40 w-[min(18rem,calc(100vw-2rem))] pop p-4">{body}</div>
-        </>
-      )}
-    </div>
+    <NotificationBell initial={unread} variant={variant} pushOn={state === "on" || state === "loading"}>
+      {body}
+    </NotificationBell>
   );
 }
