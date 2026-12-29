@@ -11,7 +11,7 @@ import { pingLive } from "@/lib/live";
 import { canAssignTo, canEditFeedback, getTask, logTask, notifyTask, productionPeople, sharerIds, taskAudience, TASK_FIELDS, withLeadFlags } from "@/lib/tasks";
 import { BRIEF_MAX, MAKER_STATUS_OPTIONS, OPEN_TASK, PRIORITIES, RAW_WHAT, TASK_KINDS, TASK_STATUSES, taskKindLabel, tooLong } from "@/lib/constants";
 import { askTargets, asksOf } from "@/lib/updateAsks";
-import { canAskUpdate, canAssignTasks, canPostContent, canReopenTask, canFinish, canReviewTask, canSeeCalendar, isOpsHead, reviewRights } from "@/lib/permissions";
+import { canAskUpdate, canAssignTasks, canPostContent, canReopenTask, canFinish, canReviewTask, canSeeCalendar, isOpsHead, ownInReview, reviewRights } from "@/lib/permissions";
 import { postingKit, queuePosting } from "@/lib/posting";
 import { campaignOf } from "@/lib/campaigns";
 import { closeRequirementFromTask, requirementAudience } from "@/lib/requirements";
@@ -308,6 +308,7 @@ export async function deleteTask(id) {
 export async function reviewTask(id, action, { feedback = "", assignee_id, due_at } = {}) {
   const me = await requireMember();
   const task = await loadTask(id);
+  if (task && ownInReview(me, task)) return { ok: false, error: "This is your own work — whoever gave it to you checks it." };
   if (!task || !canReviewTask(me, task) || !canAssignTasks(me)) return { ok: false, error: "Only the execution heads review tasks." };
   const now = new Date().toISOString();
   const note = str(feedback, 4000);

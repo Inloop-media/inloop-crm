@@ -83,7 +83,9 @@ export const canSeeTask = (me, t) => canAssignTasks(me) || t.assignee_id === me.
 export const leadTeam = (me) => [...new Set((me.leadGroups || []).filter((g) => g.kind !== "execution").flatMap((g) => g.memberIds || []))].filter((id) => id !== me.id);
 /** Asking for an update on any task (why hasn't it started, when will it be done…): admin and the CBOs. */
 export const canAskUpdate = (me) => isAdmin(me) || isExecHead(me);
-export const canReviewTask = (me, t) => isStaff(me) || t.assigned_by === me.id || isExecHead(me);
+/** Their own submitted work, given by someone else: that person checks it, not them (admin and the CBO still can). */
+export const ownInReview = (me, t) => t.status === "completed" && t.assignee_id === me.id && !!t.assigned_by && t.assigned_by !== me.id && !isAdmin(me) && me.title !== "CBO";
+export const canReviewTask = (me, t) => (isStaff(me) || t.assigned_by === me.id || isExecHead(me)) && !ownInReview(me, t);
 /**
  * What a reviewer can do with finished work:
  *   cbo    is the CBO: finished work goes straight to the client; everyone else's approval goes to the CBO first

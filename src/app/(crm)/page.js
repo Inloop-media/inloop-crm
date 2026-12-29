@@ -16,7 +16,7 @@ import { leadAllTasks, listMakers, listTasks, reviewFiles } from "@/lib/tasks";
 import TaskDesk from "@/components/TaskDesk";
 import QuickAssign from "@/components/QuickAssign";
 import { Block, HomeHeader } from "@/components/Home";
-import { canSeeAllLeads, canSeeLeads, headsTeam, isExecHead, isOpsHead, isSalesHead, isStrategist, leadTeam, myTeam, reviewRights, salesTeam } from "@/lib/permissions";
+import { canReviewTask, canSeeAllLeads, canSeeLeads, headsTeam, isExecHead, isOpsHead, isSalesHead, isStrategist, leadTeam, myTeam, reviewRights, salesTeam } from "@/lib/permissions";
 import TeamToCheck from "@/components/TeamToCheck";
 import TeamTasks from "@/components/TeamTasks";
 import CalendarPicks from "@/components/CalendarPicks";
@@ -168,7 +168,7 @@ async function ExecDashboard({ me, sp }) {
   // — and the CBO also what's approved and waiting to be shared, whoever's team made it
   const rights = reviewRights(me);
   const withCbo = (t) => rights.share && ["ready", "sent_to_client"].includes(t.status);
-  const tasks = scoped ? allTasks.filter((t) => team.includes(t.assignee_id) || t.assigned_by === me.id || withCbo(t)) : allTasks;
+  const tasks = (scoped ? allTasks.filter((t) => team.includes(t.assignee_id) || t.assigned_by === me.id || withCbo(t)) : allTasks).map((t) => ({ ...t, can_review: canReviewTask(me, t) }));
   const people = allPeople; // already only the people this head may assign to
   const active = brands.filter((b) => b.stage === "active").map((b) => ({ id: b.id, name: b.name }));
   const theirBrands = scoped ? active.filter((b) => tasks.some((t) => t.brand?.id === b.id)) : active;

@@ -3,7 +3,7 @@ import { db } from "@/lib/supabase/server";
 import { fileLinks } from "@/lib/fileLinks";
 import { pushTo } from "@/lib/push";
 import { MAKER_KINDS, OPEN_TASK, taskKindLabel } from "@/lib/constants";
-import { canAssignTasks, canViewTask, headsTeam, leadTeam, myTeam, reviewRights } from "@/lib/permissions";
+import { canAssignTasks, canViewTask, headsTeam, leadTeam, myTeam, ownInReview, reviewRights } from "@/lib/permissions";
 import { cboIds, operationsHeadIds, runnersOf, teamLeadIdsOf } from "@/lib/groups";
 import { listGroups } from "@/lib/leads";
 import { mediaLinks } from "@/lib/media";
@@ -293,7 +293,7 @@ export async function taskBadge(me) {
   // admin counts everything
   const team = me.role !== "admin" && headsTeam(me) ? myTeam(me) : null;
   const ours = (t) => t.status === "ready" || !team?.length || team.includes(t.assignee_id) || t.assigned_by === me.id;
-  const toCheck = b?.data ? (await withLeadFlags(b.data)).filter((t) => !t.with_lead && ours(t)).length : 0;
+  const toCheck = b?.data ? (await withLeadFlags(b.data)).filter((t) => !t.with_lead && ours(t) && !ownInReview(me, t)).length : 0;
   return (a.count || 0) + toCheck + (queue || 0);
 }
 

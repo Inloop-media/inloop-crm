@@ -82,7 +82,7 @@ export function ReviewRow({ t, files = [], rights }) {
         </span>
       </Link>
       <div className="shrink-0">
-        <ReviewButtons task={t} rights={rights} />
+        {t.can_review === false ? <span className="text-[12px] text-muted">{t.assigner?.name.split(" ")[0] || "Their manager"} checks it</span> : <ReviewButtons task={t} rights={rights} />}
       </div>
     </li>
   );
