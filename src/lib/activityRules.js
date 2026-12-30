@@ -85,11 +85,26 @@ const START = {
 };
 const START_MAP = Object.fromEntries(Object.entries(START).map(([k, v]) => [k, new Map([...(v[1] || []).map((n) => [n.toLowerCase(), 1]), ...(v["-1"] || []).map((n) => [n.toLowerCase(), -1])])]));
 
+const isSiteName = (n) => n.includes(".") || n === "localhost";
+/** What a kind of team ("design", or "all") starts with: [{ kind, name }] */
+export const startList = (team) => Object.values(START[team] || {}).flat().map((name) => ({ kind: isSiteName(name) ? "site" : "app", name }));
+
+/** What an admin typed → { kind, name }, the way computers report it. "https://www.canva.com/x" → canva.com, "photoshop" → Photoshop. Null: not usable. */
+export function readName(raw) {
+  const s = String(raw || "").trim();
+  const host = /\s/.test(s) ? "" : cleanSite(s.replace(/^https?:\/\//i, "").replace(/[/?#].*$/, ""));
+  if (host && !/\.(exe|app)$/i.test(s)) return { kind: "site", name: host };
+  const name = cleanApp(s);
+  // Time in a browser is counted by website, so the browser itself can't be rated
+  return name && !BROWSERS.includes(name) ? { kind: "app", name } : null;
+}
+
 /** "docs.google.com" → itself, then "google.com": a rule for a website covers its sub-sites. */
 function namesFor(kind, name) {
   const n = name.toLowerCase();
   if (kind !== "site") return [n];
   const parts = n.split(".");
+  if (parts.length === 1) return [n]; // localhost
   return parts.slice(0, -1).map((_, i) => parts.slice(i).join("."));
 }
 

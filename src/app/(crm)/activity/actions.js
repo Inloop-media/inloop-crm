@@ -5,7 +5,7 @@ import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/permissions";
 import { hashCode, myClock, newCode } from "@/lib/activity";
-import { addDays, AWAY_REASONS, istDay, shiftEnd } from "@/lib/activityRules";
+import { addDays, AWAY_REASONS, istDay, readName, shiftEnd } from "@/lib/activityRules";
 
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
 const bad = (error) => ({ ok: false, error });
@@ -74,6 +74,33 @@ export async function rateApp({ kind, name, team, rating } = {}) {
   const n = String(name || "").trim().toLowerCase().slice(0, 100);
   if (!["app", "site"].includes(kind) || !n || ![1, 0, -1].includes(rating) || !(team === "all" || isUuid(team))) return bad("That didn't work. Refresh and try again.");
   const { error } = await db().from("activity_rules").upsert({ kind, name: n, team, rating }, { onConflict: "kind,name,team" });
+  if (error) return bad(error.message);
+  revalidatePath("/activity", "layout");
+  return { ok: true };
+}
+
+/** Admin: add apps and websites to a team's list before anyone has used them. Several at once, with commas or new lines. */
+export async function addApps({ names, team, rating } = {}) {
+  await requireMember(isAdmin);
+  if (![1, 0, -1].includes(rating) || !(team === "all" || isUuid(team))) return bad("That didn't work. Refresh and try again.");
+  const typed = String(names || "").split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
+  if (!typed.length) return bad("Type an app or a website.");
+  if (typed.length > 50) return bad("Add up to 50 at a time.");
+  const read = typed.map((t) => [t, readName(t)]);
+  const wrong = read.filter(([, r]) => !r).map(([t]) => t.slice(0, 40));
+  if (wrong.length) return bad(`Can't add ${wrong.join(", ")}. For a browser, add the website instead.`);
+  const rows = new Map(read.map(([, r]) => [`${r.kind}|${r.name.toLowerCase()}`, { kind: r.kind, name: r.name.toLowerCase(), team, rating }]));
+  const { error } = await db().from("activity_rules").upsert([...rows.values()], { onConflict: "kind,name,team" });
+  if (error) return bad(error.message);
+  revalidatePath("/activity", "layout");
+  return { ok: true };
+}
+
+/** Admin: take a name off a team's list. */
+export async function removeApp({ kind, name, team } = {}) {
+  await requireMember(isAdmin);
+  if (!["app", "site"].includes(kind) || !(team === "all" || isUuid(team))) return bad("That didn't work. Refresh and try again.");
+  const { error } = await db().from("activity_rules").delete().eq("kind", kind).eq("name", String(name || "").toLowerCase()).eq("team", team);
   if (error) return bad(error.message);
   revalidatePath("/activity", "layout");
   return { ok: true };

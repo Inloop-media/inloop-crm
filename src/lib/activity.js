@@ -51,6 +51,13 @@ export async function myClock(id) {
   return open ? { since: open.in_at, until: new Date(shiftEnd(open)).toISOString() } : {};
 }
 
+/** Every department that has work of its own to rate (not the CBO group or bot groups). */
+export async function activityTeams() {
+  const { data, error } = await db().from("groups").select("id, name, kind").order("name");
+  if (error) throw new Error(error.message);
+  return data.filter((g) => !["execution", "other"].includes(g.kind));
+}
+
 export async function activityRules() {
   const { data, error } = await db().from("activity_rules").select("kind, name, team, rating").limit(1000);
   if (error) throw new Error(error.message);

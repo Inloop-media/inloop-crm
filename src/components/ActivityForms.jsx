@@ -1,6 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
-import { addToTrial, agreeAndGetCode, rateApp, removeFromTrial, setAway, stopSharing } from "@/app/(crm)/activity/actions";
+import { addApps, addToTrial, agreeAndGetCode, rateApp, removeApp, removeFromTrial, setAway, stopSharing } from "@/app/(crm)/activity/actions";
 import { AWAY_REASONS, RATINGS } from "@/lib/activityRules";
 
 /** Runs a server action, keeps its error, says when it's busy. */
@@ -35,7 +35,7 @@ export function AwayPicker({ day, reason }) {
 }
 
 /** Admin: one app, three choices. */
-export function RateRow({ kind, name, team, rating }) {
+export function RateRow({ kind, name, team, rating, canRemove }) {
   const { busy, error, run } = useAction();
   return (
     <div>
@@ -48,9 +48,47 @@ export function RateRow({ kind, name, team, rating }) {
             </button>
           );
         })}
+        {canRemove && (
+          <button type="button" aria-label={`Remove ${name} from the list`} disabled={busy} onClick={() => run(() => removeApp({ kind, name, team }))} className="px-2 text-xs text-muted hover:text-ink">
+            Remove
+          </button>
+        )}
       </div>
       <Err>{error}</Err>
     </div>
+  );
+}
+
+/** Admin: write a team's list down. */
+export function AddApps({ team, teamName }) {
+  const { busy, error, run } = useAction();
+  const [names, setNames] = useState("");
+  const [rating, setRating] = useState(1);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => addApps({ names, team, rating }), () => setNames(""));
+      }}
+    >
+      <label className="label" htmlFor="add-apps">
+        Apps or websites for {teamName}
+      </label>
+      <textarea id="add-apps" rows={2} className="field w-full" placeholder="Photoshop, canva.com, behance.net" value={names} onChange={(e) => setNames(e.target.value)} />
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <select aria-label="They count as" className="field w-auto" value={rating} onChange={(e) => setRating(Number(e.target.value))}>
+          {RATINGS.map((r) => (
+            <option key={r.value} value={r.value}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+        <button className="btn-primary" disabled={busy || !names.trim()}>
+          {busy ? "Adding…" : "Add"}
+        </button>
+      </div>
+      <Err>{error}</Err>
+    </form>
   );
 }
 
