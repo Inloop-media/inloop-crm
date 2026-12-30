@@ -235,11 +235,15 @@ export function MySetup({ agreed, connected }) {
             </Step>
             <Step n={2} title="Add its browser extension">
               <p className="text-muted">
-                Get it from{" "}
-                <a className="link" href="https://activitywatch.net/watchers/" target="_blank" rel="noreferrer">
-                  the ActivityWatch extension page
+                Add it to each browser you work in:{" "}
+                <a className="link" href="https://chromewebstore.google.com/detail/activitywatch-web-watcher/nglaklhklhcoonedhgnpgddginnjdadi" target="_blank" rel="noreferrer">
+                  Chrome, Edge or Brave
                 </a>{" "}
-                for each browser you work in. Without it, Loop can&apos;t tell Canva from YouTube.
+                or{" "}
+                <a className="link" href="https://addons.mozilla.org/en-US/firefox/addon/aw-watcher-web/" target="_blank" rel="noreferrer">
+                  Firefox
+                </a>
+                . Without it, Loop can&apos;t tell Canva from YouTube.
               </p>
             </Step>
             <Step n={3} title="Connect it to Loop">
