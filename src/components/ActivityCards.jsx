@@ -39,9 +39,9 @@ export function TimeBar({ sum }) {
   );
 }
 
-/** Where the time went: every app and website, longest first. */
-export function AppList({ items }) {
-  if (!items.length) return <p className="text-[13px] text-muted">Nothing here yet.</p>;
+/** Apps or websites, longest first. */
+export function AppList({ items, empty }) {
+  if (!items.length) return <p className="text-[13px] text-muted">{empty}</p>;
   const most = items[0].s;
   const row = (it) => {
     const r = ratingOf(it.rating);

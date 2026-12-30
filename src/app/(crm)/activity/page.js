@@ -8,7 +8,7 @@ import { requireMember } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { listMembers } from "@/lib/leads";
 import { activityDays, activityRules, awayDays, canSeeActivityOf, finishedTasks, trialPeople } from "@/lib/activity";
-import { addDays, addUp, hm, istDay, rater } from "@/lib/activityRules";
+import { addDays, addUp, hm, istDay, rater, UNKNOWN_SITE } from "@/lib/activityRules";
 
 export const metadata = { title: "Work activity" };
 export const dynamic = "force-dynamic";
@@ -62,6 +62,9 @@ export default async function ActivityPage({ searchParams }) {
   const [rows, rest, rules, away, tasks] = await Promise.all([activityDays([picked.id], from, to, { items: true }), activityDays(others, from, to), activityRules(), awayDays(picked.id, from, to), finishedTasks(picked.id, from, to)]);
   const rate = rater(rules, picked.groups);
   const sum = addUp(rows, rate);
+  const isSite = (it) => it.kind === "site" || it.name === UNKNOWN_SITE;
+  const apps = sum.items.filter((it) => !isSite(it));
+  const sites = sum.items.filter(isSite);
   const timeOf = {};
   for (const r of [...rows, ...rest]) timeOf[r.member_id] = (timeOf[r.member_id] || 0) + r.total_s;
 
@@ -145,9 +148,15 @@ export default async function ActivityPage({ searchParams }) {
           )}
 
           <div className="grid items-start gap-5 xl:grid-cols-2">
-            <Block title="Where the time went">
-              <AppList items={sum.items} />
+            <Block title="Apps">
+              <AppList items={apps} empty="No app was open for a minute or more." />
             </Block>
+            <Block title="Websites" note="Only the tab in front counts, not the ones open behind it.">
+              <AppList items={sites} empty="No website was open for a minute or more." />
+            </Block>
+          </div>
+          {sum.other >= 60 && <p className="text-[13px] text-muted">Other: {hm(sum.other)}. Apps and websites open for less than a minute in a day.</p>}
+          <div>
             <Block title="Tasks sent for review" note="App time alone doesn't show how much got done.">
               {tasks.length ? (
                 <ul className="space-y-2.5 text-[13px]">

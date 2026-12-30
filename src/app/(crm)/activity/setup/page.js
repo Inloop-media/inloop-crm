@@ -22,9 +22,9 @@ export default async function ActivitySetupPage() {
   const inARow = on.length > 2 && on.at(-1) - on[0] === on.length - 1;
   const days = inARow ? `${NAMES[on[0]]} to ${NAMES[on.at(-1) % 7]}` : on.map((d) => NAMES[d % 7]).join(", ");
   const lists = [
-    ["Loop gets", ["The name of the app in front, such as Photoshop", "The name of the website, such as canva.com", "How long each was open, and how long the computer sat idle"]],
+    ["Loop gets", ["The name of the app in front, such as Photoshop", "The name of the website in the tab in front, such as canva.com", "How long each was open, and how long the computer sat idle"]],
     ["Loop never gets", ["Page titles, full links or searches", "Anything you type, your chats or your files", "Screenshots, camera or microphone"]],
-    ["Good to know", [`Only ${time(hours.open)} to ${time(hours.close)}: ${days}`, "You, the people who head your team, and the admins can see it", "Days are deleted after 90 days", "Personal websites you open in office hours show up by name too, in Safari and Firefox even from a private window"]],
+    ["Good to know", [`Only ${time(hours.open)} to ${time(hours.close)}: ${days}`, "You, the people who head your team, and the admins can see it", "Anything open for less than a minute in a day is not named", "Days are deleted after 90 days", "Personal websites you open in office hours show up by name too, in Safari and Firefox even from a private window"]],
   ];
   return (
     <div className="page">

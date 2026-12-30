@@ -9,6 +9,7 @@ export const RATINGS = [
 export const ratingOf = (v) => RATINGS.find((r) => r.value === v) || RATINGS[1];
 
 export const AWAY_REASONS = ["On a shoot", "Client meeting", "Work away from the computer", "On leave"];
+const LEAST = 60;
 export const UNKNOWN_SITE = "Browser (website not known)";
 
 // Mac and Windows call the same app different things
@@ -44,6 +45,7 @@ export function cleanSite(raw) {
 /**
  * What the sender posted → the day's items, longest first. Time in a browser is shown as the websites open in it;
  * what's left over (no extension, a private window) stays as "Browser (website not known)".
+ * Anything under a minute that day loses its name: a tab that only flashed by on the way to another isn't news.
  */
 export function tidyItems(apps, sites) {
   const add = (map, name, s) => name && s > 0 && map.set(name, (map.get(name) || 0) + s);
@@ -59,7 +61,7 @@ export function tidyItems(apps, sites) {
   const fit = onSites > inBrowsers ? inBrowsers / onSites : 1;
   add(byApp, UNKNOWN_SITE, inBrowsers - onSites * fit);
   return [...[...byApp].map(([n, s]) => ["app", n, Math.round(s)]), ...[...bySite].map(([n, s]) => ["site", n, Math.round(s * fit)])]
-    .filter(([, , s]) => s >= 5)
+    .filter(([, , s]) => s >= LEAST)
     .sort((a, b) => b[2] - a[2])
     .slice(0, 200);
 }
@@ -124,8 +126,8 @@ export function addUp(rows, rate) {
   const sum = (v) => list.filter((i) => i.rating === v).reduce((n, i) => n + i.s, 0);
   const productive = Math.min(sum(1), active);
   const unproductive = Math.min(sum(-1), active - productive);
-  // Whatever has no name (a few seconds here and there) is neutral, so the parts always add up to the active time
-  return { active, total, idle: Math.max(0, total - active), productive, unproductive, neutral: active - productive - unproductive, items: list };
+  // Whatever has no name ("Other": under a minute each) is neutral, so the parts always add up to the active time
+  return { active, total, idle: Math.max(0, total - active), productive, unproductive, neutral: active - productive - unproductive, items: list, other: Math.max(0, active - list.reduce((n, i) => n + i.s, 0)) };
 }
 
 /** 5400 → "1h 30m" */
