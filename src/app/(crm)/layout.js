@@ -21,6 +21,7 @@ import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { unreadNotifications } from "@/lib/notifications";
 import { listFeeds } from "@/lib/leads";
+import { canSeeActivityOf, trialIds } from "@/lib/activity";
 import {
   canAssign,
   canAssignTasks,
@@ -85,7 +86,7 @@ export default async function CrmLayout({ children }) {
     ).catch(() => ({}));
     return Object.values(unread).reduce((n, c) => n + c, 0);
   };
-  const [tasksCount, feeds, reqs, briefCount, brandMsgs, feedbackCount, theme, celebrations, announcements, leadCount, chatCount, unread] = await Promise.all([
+  const [tasksCount, feeds, reqs, briefCount, brandMsgs, feedbackCount, theme, celebrations, announcements, leadCount, chatCount, unread, trial] = await Promise.all([
     taskBadge(me).catch(() => 0),
     listFeeds(me).catch(() => []),
     requirementCounts(me.id).catch(() => ({ badge: 0 })),
@@ -98,6 +99,7 @@ export default async function CrmLayout({ children }) {
     canSeeLeads(me) ? newLeadsBadge(me).catch(() => 0) : 0,
     chatUnread(me).catch(() => 0),
     unreadNotifications(me.id).catch(() => []),
+    trialIds().catch(() => []),
   ]);
   // Sidebar groups: your work, sales, clients, admin
   const main = [{ href: "/", label: "Overview", icon: "home" }];
@@ -109,6 +111,8 @@ export default async function CrmLayout({ children }) {
   main.push({ href: "/meetings", label: "Meetings", icon: "video" });
   main.push({ href: "/chat", label: "Chat", icon: "chat", badge: chatCount, tag: "New" });
   main.push({ href: "/mail", label: "Mail", icon: "mail" });
+  // The trial: people in it, whoever heads them, and admins (who add people)
+  if (me.role === "admin" || trial.some((id) => canSeeActivityOf(me, id))) main.push({ href: "/activity", label: "Work activity", icon: "clock" });
   main.push({ href: "/requirements", label: "Requirements", icon: "list", badge: reqs.badge });
   main.push({ href: "/announcements", label: "Announcements", icon: "speaker", badge: announcements.length });
   const sales = [];

@@ -1,0 +1,51 @@
+# Loop work activity: sets up the sender on this PC. Needs no admin rights.
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$LoopUrl = 'https://inloophub.com'
+if ($env:LOOP_URL) { $LoopUrl = $env:LOOP_URL }
+$LoopDir = Join-Path $env:LOCALAPPDATA 'LoopActivity'
+$LoopTask = 'Loop work activity'
+
+function Remove-LoopActivity {
+  Unregister-ScheduledTask -TaskName $LoopTask -Confirm:$false -ErrorAction SilentlyContinue
+  foreach ($f in 'send.ps1', 'run.vbs', 'auth', 'server', 'device', 'log.txt') { Remove-Item -LiteralPath (Join-Path $LoopDir $f) -Force -ErrorAction SilentlyContinue }
+  Remove-Item -LiteralPath $LoopDir -ErrorAction SilentlyContinue
+  Write-Host 'Removed. This PC no longer sends anything to Loop.'
+  Write-Host "ActivityWatch is still installed: uninstall it from Settings if you don't want it either."
+}
+
+function Install-LoopActivity {
+  Write-Host ''
+  Write-Host 'Loop work activity'
+  Write-Host 'Sends: app names, website names and the time spent on each, in office hours.'
+  Write-Host 'Never sends: page titles, links, anything you type, screenshots.'
+  Write-Host ''
+  try { Invoke-RestMethod -Uri 'http://127.0.0.1:5600/api/0/info' -TimeoutSec 5 | Out-Null }
+  catch { Write-Host "ActivityWatch isn't running on this PC. Install it from activitywatch.net, open it, then run this again."; return }
+  $code = (Read-Host 'Paste your code from Loop and press Enter') -replace '[^A-Za-z0-9_-]', ''
+  New-Item -ItemType Directory -Force -Path $LoopDir | Out-Null
+  [IO.File]::WriteAllText((Join-Path $LoopDir 'auth'), $code)
+  [IO.File]::WriteAllText((Join-Path $LoopDir 'server'), $LoopUrl)
+  $deviceFile = Join-Path $LoopDir 'device'
+  if (-not (Test-Path -LiteralPath $deviceFile)) { [IO.File]::WriteAllText($deviceFile, 'win-' + [guid]::NewGuid().ToString().Substring(0, 13)) }
+  $send = Join-Path $LoopDir 'send.ps1'
+  Invoke-WebRequest -UseBasicParsing -Uri "$LoopUrl/tracker/windows-send.txt" -OutFile $send
+
+  $result = powershell.exe -NoProfile -ExecutionPolicy Bypass -File $send -Dir $LoopDir | Out-String
+  Write-Host $result.Trim()
+  if ($result -like 'Loop said no*') { Remove-Item -LiteralPath (Join-Path $LoopDir 'auth') -Force; return }
+
+  # Runs through a tiny script so no window flashes up every 15 minutes
+  $q = '""'
+  $line = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $q$send$q -Dir $q$LoopDir$q"
+  $run = Join-Path $LoopDir 'run.vbs'
+  [IO.File]::WriteAllText($run, "CreateObject(`"WScript.Shell`").Run `"$line`", 0, True", [Text.Encoding]::Unicode)
+  $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$run`""
+  $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+  Register-ScheduledTask -TaskName $LoopTask -Action $action -Trigger $trigger -Settings $settings -Description 'Sends app and website times to Loop (inloophub.com) in office hours.' -Force | Out-Null
+  Write-Host 'Done. It now runs by itself every 15 minutes.'
+}
+
+if ($env:LOOP_REMOVE) { Remove-LoopActivity } else { Install-LoopActivity }

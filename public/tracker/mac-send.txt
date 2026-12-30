@@ -1,0 +1,88 @@
+// Loop work activity: sends today's totals from ActivityWatch on this Mac to Loop. Runs every 15 minutes.
+// Leaves this Mac: app names, website names (canva.com, never the full link), and how many seconds each.
+// Never leaves this Mac: window and page titles, links, anything typed, screenshots.
+// Your code is in the file "auth" next to this one. To remove everything, see your Loop page.
+ObjC.import("Foundation");
+const app = Application.currentApplication();
+app.includeStandardAdditions = true;
+const AW = "http://127.0.0.1:5600/api/0";
+
+const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+const sh = (cmd) => app.doShellScript(cmd, { alteringLineEndings: false });
+const curl = "/usr/bin/curl -sS -m 30 ";
+const post = (url, data, extra) => JSON.parse(sh("printf '%s' " + q(JSON.stringify(data)) + " | " + curl + "-H 'content-type: application/json' " + (extra || "") + "--data-binary @- " + q(url)));
+
+const BROWSERS = {
+  chrome: ["Google Chrome", "Chromium", "Brave Browser", "Arc", "Vivaldi", "Opera"],
+  brave: ["Brave Browser"], edge: ["Microsoft Edge"], arc: ["Arc"], vivaldi: ["Vivaldi"], opera: ["Opera"],
+  firefox: ["Firefox", "Firefox Developer Edition"], safari: ["Safari"],
+};
+const CALLS = ["zoom.us", "Microsoft Teams", "MSTeams", "FaceTime"]; // on a call the mouse may not move: still counts as active
+
+function buildQuery(win, afk, web) {
+  const lines = [
+    `w = flood(query_bucket("${win}"))`,
+    `a = flood(query_bucket("${afk}"))`,
+    `on = filter_keyvals(a, "status", ["not-afk"])`,
+    `on = period_union(on, filter_keyvals(w, "app", ${JSON.stringify(CALLS)}))`,
+    `sites = []`,
+  ];
+  web.forEach(({ id, apps }, i) => {
+    // a tab only counts while its browser is the window in front
+    lines.push(`t${i} = split_url_events(filter_period_intersect(flood(query_bucket("${id}")), filter_keyvals(w, "app", ${JSON.stringify(apps)})))`);
+    lines.push(`on = period_union(on, filter_keyvals(t${i}, "$domain", ["meet.google.com"]))`);
+    lines.push(`sites = concat(sites, t${i})`);
+  });
+  lines.push(`sites = merge_events_by_keys(filter_period_intersect(sites, on), ["$domain"])`);
+  lines.push(`apps = merge_events_by_keys(filter_period_intersect(w, on), ["app"])`);
+  lines.push(`seen = period_union(a, on)`);
+  lines.push(`RETURN = {"apps": apps, "sites": sites, "on": on, "seen": seen}`);
+  return lines.map((l) => l + ";");
+}
+
+function run(argv) {
+  const dir = argv[0];
+  const read = (f) => sh("cat " + q(dir + "/" + f)).trim();
+  const loop = read("server");
+  const device = read("device");
+  const auth = "-H @" + q(dir + "/auth") + " ";
+
+  const plan = JSON.parse(sh(curl + auth + q(loop + "/api/worker/activity?device=" + device)));
+  if (!plan.ok) return "Loop said no: " + plan.error;
+  if (!plan.periods.length) return "OK: nothing to send right now (outside office hours).";
+
+  let buckets;
+  try {
+    buckets = JSON.parse(sh(curl + q(AW + "/buckets/")));
+  } catch (e) {
+    return "ActivityWatch isn't running. Open it, then try again.";
+  }
+  const host = JSON.parse(sh(curl + q(AW + "/info"))).hostname;
+  const ids = Object.keys(buckets).filter((id) => !/["\\]/.test(id));
+  const pick = (start) => ids.filter((id) => id.indexOf(start) === 0).sort((a, b) => (b === start + "_" + host) - (a === start + "_" + host))[0];
+  const win = pick("aw-watcher-window");
+  const afk = pick("aw-watcher-afk");
+  if (!win || !afk) return "ActivityWatch has just started. It will send in a few minutes.";
+  const web = ids.filter((id) => id.indexOf("aw-watcher-web-") === 0).map((id) => ({ id, apps: BROWSERS[id.slice(15).split(/[_-]/)[0]] || [] })).filter((b) => b.apps.length);
+
+  const days = [];
+  for (const p of plan.periods) {
+    const out = post(AW + "/query/", { query: buildQuery(win, afk, web), timeperiods: [p.start + "/" + p.end] });
+    if (!Array.isArray(out)) return "ActivityWatch couldn't answer: " + (out.message || "unknown");
+    const r = out[0];
+    const sum = (l) => l.reduce((n, e) => n + e.duration, 0);
+    if (sum(r.seen) < 60) continue;
+    const t = r.seen.map((e) => [Date.parse(e.timestamp), Date.parse(e.timestamp) + e.duration * 1000]);
+    days.push({
+      day: p.day,
+      active: Math.round(sum(r.on)),
+      total: Math.round(sum(r.seen)),
+      first: new Date(Math.min(...t.map((x) => x[0]))).toISOString(),
+      last: new Date(Math.max(...t.map((x) => x[1]))).toISOString(),
+      apps: r.apps.map((e) => [e.data.app, Math.round(e.duration)]),
+      sites: r.sites.map((e) => [e.data["$domain"], Math.round(e.duration)]),
+    });
+  }
+  const saved = post(loop + "/api/worker/activity", { device, days }, auth);
+  return saved.ok ? "OK: sent " + saved.saved + " day(s) to Loop." : "Loop said no: " + saved.error;
+}

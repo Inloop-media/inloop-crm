@@ -1,0 +1,101 @@
+# Loop work activity: sends today's totals from ActivityWatch on this PC to Loop. Runs every 15 minutes.
+# Leaves this PC: app names, website names (canva.com, never the full link), and how many seconds each.
+# Never leaves this PC: window and page titles, links, anything typed, screenshots.
+# Your code is in the file "auth" next to this one. To remove everything, see your Loop page.
+param([string]$Dir)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$AW = 'http://127.0.0.1:5600/api/0'
+$inv = [Globalization.CultureInfo]::InvariantCulture
+
+function Read-Text($name) { ([IO.File]::ReadAllText((Join-Path $Dir $name))).Trim() }
+function Send-Json($url, $data, $headers) {
+  $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $data -Depth 8 -Compress))
+  Invoke-RestMethod -Method Post -Uri $url -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 30
+}
+function List($names) { '["' + ($names -join '","') + '"]' }
+function Get-Sum($events) { $n = 0.0; foreach ($e in $events) { $n += [double]$e.duration }; $n }
+function Get-Start($e) {
+  if ($e.timestamp -is [datetime]) { return [DateTimeOffset]$e.timestamp }
+  [DateTimeOffset]::Parse([string]$e.timestamp, $inv)
+}
+
+$Browsers = @{
+  chrome = @('chrome.exe', 'chromium.exe', 'brave.exe', 'Arc.exe', 'vivaldi.exe', 'opera.exe'); brave = @('brave.exe'); edge = @('msedge.exe'); arc = @('Arc.exe')
+  vivaldi = @('vivaldi.exe'); opera = @('opera.exe'); firefox = @('firefox.exe', 'Firefox.exe')
+}
+$Calls = @('Zoom.exe', 'ms-teams.exe', 'Teams.exe') # on a call the mouse may not move: still counts as active
+
+function Get-Query($win, $afk, $web) {
+  $q = @(
+    "w = flood(query_bucket(`"$win`"));",
+    "a = flood(query_bucket(`"$afk`"));",
+    'on = filter_keyvals(a, "status", ["not-afk"]);',
+    ('on = period_union(on, filter_keyvals(w, "app", ' + (List $Calls) + '));'),
+    'sites = [];'
+  )
+  $i = 0
+  foreach ($b in $web) {
+    # a tab only counts while its browser is the window in front
+    $q += "t$i = split_url_events(filter_period_intersect(flood(query_bucket(`"$($b.id)`")), filter_keyvals(w, `"app`", $(List $b.apps))));"
+    $q += "on = period_union(on, filter_keyvals(t$i, `"`$domain`", [`"meet.google.com`"]));"
+    $q += "sites = concat(sites, t$i);"
+    $i++
+  }
+  $q += 'sites = merge_events_by_keys(filter_period_intersect(sites, on), ["$domain"]);'
+  $q += 'apps = merge_events_by_keys(filter_period_intersect(w, on), ["app"]);'
+  $q += 'seen = period_union(a, on);'
+  $q += 'RETURN = {"apps": apps, "sites": sites, "on": on, "seen": seen};'
+  $q
+}
+
+$loop = Read-Text 'server'
+$device = Read-Text 'device'
+$auth = @{ Authorization = 'Bearer ' + (Read-Text 'auth') }
+try { $plan = Invoke-RestMethod -Uri "$loop/api/worker/activity?device=$device" -Headers $auth -TimeoutSec 30 }
+catch {
+  if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { 'Loop said no: this code does not work. Get a new one in Loop.' } else { "Couldn't reach Loop: " + $_.Exception.Message }
+  return
+}
+if (@($plan.periods).Count -eq 0) { 'OK: nothing to send right now (outside office hours).'; return }
+
+try { $buckets = Invoke-RestMethod -Uri "$AW/buckets/" -TimeoutSec 30; $pcName = (Invoke-RestMethod -Uri "$AW/info" -TimeoutSec 30).hostname }
+catch { "ActivityWatch isn't running. Open it, then try again."; return }
+$ids = @($buckets.PSObject.Properties | ForEach-Object { $_.Name } | Where-Object { $_ -notmatch '["\\]' })
+function Find-Bucket($start) { $mine = $ids | Where-Object { $_ -eq "${start}_$pcName" } | Select-Object -First 1; if ($mine) { $mine } else { $ids | Where-Object { $_.StartsWith($start) } | Select-Object -First 1 } }
+$win = Find-Bucket 'aw-watcher-window'
+$afk = Find-Bucket 'aw-watcher-afk'
+if (-not $win -or -not $afk) { 'ActivityWatch has just started. It will send in a few minutes.'; return }
+$web = @()
+foreach ($id in $ids) {
+  if ($id.StartsWith('aw-watcher-web-')) {
+    $kind = ($id.Substring(15) -split '[_-]')[0]
+    if ($Browsers.ContainsKey($kind)) { $web += @{ id = $id; apps = $Browsers[$kind] } }
+  }
+}
+
+$days = @()
+foreach ($p in $plan.periods) {
+  $start = $p.start; $end = $p.end
+  if ($start -is [datetime]) { $start = $start.ToUniversalTime().ToString('o'); $end = $end.ToUniversalTime().ToString('o') }
+  $answer = Send-Json "$AW/query/" @{ query = @(Get-Query $win $afk $web); timeperiods = @("$start/$end") } @{}
+  $r = $null
+  foreach ($x in $answer) { $r = $x; break }
+  $total = Get-Sum $r.seen
+  if ($total -lt 60) { continue }
+  $first = [DateTimeOffset]::MaxValue; $last = [DateTimeOffset]::MinValue
+  foreach ($e in $r.seen) {
+    $t = Get-Start $e; $u = $t.AddSeconds([double]$e.duration)
+    if ($t -lt $first) { $first = $t }
+    if ($u -gt $last) { $last = $u }
+  }
+  $apps = @(); foreach ($e in $r.apps) { $apps += , @([string]$e.data.app, [int][math]::Round($e.duration)) }
+  $sites = @(); foreach ($e in $r.sites) { $sites += , @([string]$e.data.'$domain', [int][math]::Round($e.duration)) }
+  $days += @{
+    day = [string]$p.day; active = [int][math]::Round((Get-Sum $r.on)); total = [int][math]::Round($total)
+    first = $first.UtcDateTime.ToString('o'); last = $last.UtcDateTime.ToString('o'); apps = $apps; sites = $sites
+  }
+}
+$saved = Send-Json "$loop/api/worker/activity" @{ device = $device; days = @($days) } $auth
+"OK: sent $($saved.saved) day(s) to Loop."
