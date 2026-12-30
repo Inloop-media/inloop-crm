@@ -25,6 +25,11 @@ setup() {
     say "ActivityWatch isn't running on this Mac. Install it from activitywatch.net, open it, then run this again."
     exit 1
   fi
+  if pgrep -f '^/Volumes/.*ActivityWatch' >/dev/null 2>&1; then
+    say "ActivityWatch is running from the download window, so it will be gone after a restart."
+    say "Quit it, drag ActivityWatch into Applications, open it from there, then run this again."
+    exit 1
+  fi
   printf 'Paste your code from Loop and press Enter: '
   IFS= read -r CODE < "${LOOP_TTY:-/dev/tty}"
   CODE="$(printf '%s' "$CODE" | tr -cd 'A-Za-z0-9_-')"

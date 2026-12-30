@@ -167,7 +167,7 @@ const STEPS = {
     open: "Open Terminal (press ⌘ and Space, type Terminal, press Enter). Paste this line and press Enter:",
     run: "curl -fsSL https://inloophub.com/tracker/mac.sh | bash",
     remove: "curl -fsSL https://inloophub.com/tracker/mac.sh | bash -s remove",
-    allow: "Open ActivityWatch. When your Mac asks, allow it under Privacy & Security, then Accessibility.",
+    allow: "Drag it into Applications and open it from there. When your Mac asks, allow it under Privacy & Security, then Accessibility. If it asks to control your browser, press Allow. So it starts with your Mac, add it under System Settings, General, Login Items.",
   },
   windows: {
     open: "Open PowerShell from the Start menu. Paste this line and press Enter:",
@@ -233,8 +233,9 @@ export function MySetup({ agreed, connected }) {
                 . {s.allow}
               </p>
             </Step>
-            <Step n={2} title="Add its browser extension">
+            <Step n={2} title={os === "mac" ? "Add its browser extension, if you need it" : "Add its browser extension"}>
               <p className="text-muted">
+                {os === "mac" && "Skip this if you only use Chrome, Brave, Firefox or Safari: your Mac already knows the website. "}
                 Add it to each browser you work in:{" "}
                 <a className="link" href="https://chromewebstore.google.com/detail/activitywatch-web-watcher/nglaklhklhcoonedhgnpgddginnjdadi" target="_blank" rel="noreferrer">
                   Chrome, Edge or Brave
@@ -243,7 +244,7 @@ export function MySetup({ agreed, connected }) {
                 <a className="link" href="https://addons.mozilla.org/en-US/firefox/addon/aw-watcher-web/" target="_blank" rel="noreferrer">
                   Firefox
                 </a>
-                . Without it, Loop can&apos;t tell Canva from YouTube.
+                {os === "mac" ? "." : ". Without it, Loop can't tell Canva from YouTube."}
               </p>
             </Step>
             <Step n={3} title="Connect it to Loop">

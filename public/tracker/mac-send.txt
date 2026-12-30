@@ -20,19 +20,21 @@ const BROWSERS = {
 const CALLS = ["zoom.us", "Microsoft Teams", "MSTeams", "FaceTime"]; // on a call the mouse may not move: still counts as active
 
 function buildQuery(win, afk, web) {
+  const all = JSON.stringify([...new Set([].concat(...Object.values(BROWSERS)))]);
   const lines = [
     `w = flood(query_bucket("${win}"))`,
     `a = flood(query_bucket("${afk}"))`,
     `on = filter_keyvals(a, "status", ["not-afk"])`,
     `on = period_union(on, filter_keyvals(w, "app", ${JSON.stringify(CALLS)}))`,
-    `sites = []`,
+    // on a Mac, ActivityWatch knows the website in front by itself; the extension fills in browsers it can't read
+    `sites = split_url_events(filter_keyvals_regex(filter_keyvals(w, "app", ${all}), "url", "^https?://"))`,
   ];
   web.forEach(({ id, apps }, i) => {
     // a tab only counts while its browser is the window in front
     lines.push(`t${i} = split_url_events(filter_period_intersect(flood(query_bucket("${id}")), filter_keyvals(w, "app", ${JSON.stringify(apps)})))`);
-    lines.push(`on = period_union(on, filter_keyvals(t${i}, "$domain", ["meet.google.com"]))`);
-    lines.push(`sites = concat(sites, t${i})`);
+    lines.push(`sites = union_no_overlap(sites, t${i})`);
   });
+  lines.push(`on = period_union(on, filter_keyvals(sites, "$domain", ["meet.google.com"]))`);
   lines.push(`sites = merge_events_by_keys(filter_period_intersect(sites, on), ["$domain"])`);
   lines.push(`apps = merge_events_by_keys(filter_period_intersect(w, on), ["app"])`);
   lines.push(`seen = period_union(a, on)`);

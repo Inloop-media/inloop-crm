@@ -24,7 +24,7 @@ export default async function ActivitySetupPage() {
   const lists = [
     ["Loop gets", ["The name of the app in front, such as Photoshop", "The name of the website, such as canva.com", "How long each was open, and how long the computer sat idle"]],
     ["Loop never gets", ["Page titles, full links or searches", "Anything you type, your chats or your files", "Screenshots, camera or microphone"]],
-    ["Good to know", [`Only ${time(hours.open)} to ${time(hours.close)}: ${days}`, "You, the people who head your team, and the admins can see it", "Days are deleted after 90 days", "Personal websites you open in office hours show up by name too"]],
+    ["Good to know", [`Only ${time(hours.open)} to ${time(hours.close)}: ${days}`, "You, the people who head your team, and the admins can see it", "Days are deleted after 90 days", "Personal websites you open in office hours show up by name too, in Safari and Firefox even from a private window"]],
   ];
   return (
     <div className="page">
