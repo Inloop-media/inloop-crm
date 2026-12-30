@@ -10,6 +10,7 @@ import Celebration from "@/components/Celebration";
 import AnnouncementPopup from "@/components/AnnouncementPopup";
 import { unseenAnnouncements } from "@/lib/announcements";
 import ClockButton from "@/components/ClockButton";
+import IdlePopup from "@/components/IdlePopup";
 import LiveRefresh from "@/components/LiveRefresh";
 import PasteLists from "@/components/PasteLists";
 import { unreadCounts } from "@/lib/chat";
@@ -174,7 +175,7 @@ export default async function CrmLayout({ children }) {
         search={canSeeLeads(me)}
         right={
           <>
-            {clock && <ClockButton {...clock} />}
+            {clock && <ClockButton since={clock.since} until={clock.until} onBreak={clock.onBreak} />}
             <ThemeToggle initial={theme} variant="icon" />
             <PushSetup variant="circle" unread={unread} />
             <AvatarMenu {...profile} />
@@ -211,6 +212,7 @@ export default async function CrmLayout({ children }) {
       {me.role !== "admin" && <FeedbackNote />}
       <Celebration initial={celebrations} />
       <AnnouncementPopup initial={announcements} />
+      {clock && <IdlePopup meId={me.id} idle={clock.idle} since={clock.since} />}
       <LiveRefresh meId={me.id} />
       <PasteLists />
     </div>

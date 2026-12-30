@@ -9,7 +9,7 @@ say() { printf '%s\n' "$*"; }
 
 remove() {
   launchctl bootout "gui/$(id -u)/$NAME" 2>/dev/null
-  /bin/rm -f "$PLIST" "$DIR/send.js" "$DIR/auth" "$DIR/server" "$DIR/device" "$DIR/log.txt"
+  /bin/rm -f "$PLIST" "$DIR/send.js" "$DIR/auth" "$DIR/server" "$DIR/device" "$DIR/state" "$DIR/log.txt"
   rmdir "$DIR" 2>/dev/null
   say "Removed. This Mac no longer sends anything to Loop."
   say "ActivityWatch is still installed: drag it to the Bin if you don't want it either."
@@ -53,10 +53,10 @@ setup() {
   <key>Label</key><string>$NAME</string>
   <key>ProgramArguments</key><array>
     <string>/bin/bash</string><string>-c</string>
-    <string>/usr/bin/osascript -l JavaScript "\$0/send.js" "\$0" &gt; "\$0/log.txt" 2&gt;&amp;1</string>
+    <string>OUT="\$(/usr/bin/osascript -l JavaScript "\$0/send.js" "\$0" auto 2&gt;&amp;1)"; if [ -n "\$OUT" ]; then printf "%s\n" "\$OUT" &gt; "\$0/log.txt"; fi</string>
     <string>$DIR</string>
   </array>
-  <key>StartInterval</key><integer>300</integer>
+  <key>StartInterval</key><integer>60</integer>
   <key>RunAtLoad</key><true/>
 </dict></plist>
 PL

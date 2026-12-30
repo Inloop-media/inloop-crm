@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { unstable_cache } from "next/cache";
 import { db } from "@/lib/supabase/server";
 import { isAdmin, myTeam } from "@/lib/permissions";
-import { addDays, istDay, shiftEnd } from "@/lib/activityRules";
+import { addDays, BREAKS, istDay, shiftEnd } from "@/lib/activityRules";
 
 // Work activity (trial): the day's app and website totals from people's laptops. See migration 053 for what is kept.
 // People see their own; whoever heads a group sees the people in it; admins see everyone in the trial.
@@ -36,19 +36,38 @@ export async function trialPeople() {
 
 /** Every clock-in between two days, earliest first. */
 export async function shiftsOf(id, from, to) {
-  const { data, error } = await db().from("activity_shifts").select("id, day, in_at, out_at").eq("member_id", id).gte("day", from).lte("day", to).order("in_at");
+  const { data, error } = await db().from("activity_shifts").select("id, day, in_at, out_at, ended_by").eq("member_id", id).gte("day", from).lte("day", to).order("in_at");
   if (missing(error)) return []; // before migration 054
   if (error) throw new Error(error.message);
   return data;
 }
 
-/** The button in the top bar: null when this person hasn't agreed to the trial, else { since, until } ({} when not clocked in). */
+/** The button in the top bar: null when this person hasn't agreed to the trial, else { since, until } while clocked in, { idle } after an idle clock-out, { onBreak } on a break, or {}. */
 export async function myClock(id) {
   const today = istDay();
   const [{ data: person }, shifts] = await Promise.all([db().from("activity_people").select("agreed_at").eq("member_id", id).maybeSingle(), shiftsOf(id, addDays(today, -1), today)]);
   if (!person?.agreed_at) return null;
   const open = shifts.find((s) => !s.out_at && shiftEnd(s) > Date.now());
-  return open ? { since: open.in_at, until: new Date(shiftEnd(open)).toISOString() } : {};
+  if (open) return { since: open.in_at, until: new Date(shiftEnd(open)).toISOString() };
+  const last = shifts.at(-1);
+  if (last?.day !== today) return {};
+  if (last.ended_by === "idle") return { idle: { id: last.id, at: last.out_at } };
+  return BREAKS[last.ended_by] ? { onBreak: { label: BREAKS[last.ended_by], since: last.out_at } } : {};
+}
+
+/** The Live page: everyone in the trial, with their latest stretch of today. */
+export async function liveNow() {
+  const [{ data, error }, { data: shifts, error: e2 }] = await Promise.all([
+    db().from("activity_people").select("member_id, agreed_at, last_seen_at, now_kind, now_name, now_at"),
+    db().from("activity_shifts").select("member_id, day, in_at, out_at, ended_by").gte("day", addDays(istDay(), -1)).order("in_at"),
+  ]);
+  if (missing(error) || missing(e2)) return { people: new Map(), missing: true };
+  if (error || e2) throw new Error((error || e2).message);
+  const now = Date.now();
+  const last = new Map();
+  // Yesterday's only matters while it's still running (past midnight)
+  for (const s of shifts) if (s.day === istDay(now) || (!s.out_at && shiftEnd(s) > now)) last.set(s.member_id, s);
+  return { people: new Map(data.map((p) => [p.member_id, { ...p, last: last.get(p.member_id) }])) };
 }
 
 /** Every department that has work of its own to rate (not the CBO group or bot groups). */
@@ -76,12 +95,6 @@ export async function activityDays(ids, from, to, { items = false } = {}) {
     .order("day");
   if (error) throw new Error(error.message);
   return data;
-}
-
-export async function awayDays(id, from, to) {
-  const { data, error } = await db().from("activity_away").select("day, reason").eq("member_id", id).gte("day", from).lte("day", to);
-  if (error) throw new Error(error.message);
-  return Object.fromEntries(data.map((r) => [r.day, r.reason]));
 }
 
 /** Tasks this person sent for review in these days: app time on its own says little. */

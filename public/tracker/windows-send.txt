@@ -1,8 +1,9 @@
-# Loop work activity: sends today's totals from ActivityWatch on this PC to Loop. Runs every 5 minutes.
+# Loop work activity: sends today's totals from ActivityWatch on this PC to Loop. Sends every 5 minutes; looks every minute if the app in front changed or you went idle.
 # Leaves this PC: app names, website names (canva.com, never the full link), and how many seconds each.
 # Never leaves this PC: window and page titles, links, anything typed, screenshots.
 # Your code is in the file "auth" next to this one. To remove everything, see your Loop page.
-param([string]$Dir)
+# -Auto: it runs by itself. Nothing is printed when it is not time to send.
+param([string]$Dir, [switch]$Auto, [switch]$Again)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -50,6 +51,64 @@ function Get-Query($win, $afk, $web) {
   $q
 }
 
+# Stretches of 5 minutes or more with no activity, after the first activity: from, to
+function Get-IdleGaps($on, $end, $least) {
+  $gaps = @(); $t = $null
+  foreach ($e in @($on | Sort-Object { (Get-Start $_).UtcTicks })) {
+    $a = Get-Start $e; $b = $a.AddSeconds([double]$e.duration)
+    if ($t -and ($a - $t).TotalSeconds -ge $least) { $gaps += , @($t.UtcDateTime.ToString('o'), $a.UtcDateTime.ToString('o')) }
+    if (-not $t -or $b -gt $t) { $t = $b }
+  }
+  if ($t -and ($end - $t).TotalSeconds -ge $least) { $gaps += , @($t.UtcDateTime.ToString('o'), $end.UtcDateTime.ToString('o')) }
+  , $gaps
+}
+
+$stateFile = Join-Path $Dir 'state'
+$state = @{ at = 0; afk = ''; win = ''; web = ''; idle = 5; gap = ''; now = ''; open = $false }
+try { $old = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json; foreach ($k in 'at', 'afk', 'win', 'web', 'idle', 'gap', 'now', 'open') { if ($old.$k) { $state[$k] = $old.$k } } } catch { }
+function Save-State { [IO.File]::WriteAllText($stateFile, (ConvertTo-Json $state -Compress)) }
+# What is in front this minute: idle, or app and site. The site is only its name, never the link.
+function Get-Last($id) { foreach ($e in (Invoke-RestMethod -Uri "$AW/buckets/$([Uri]::EscapeDataString($id))/events?limit=1" -TimeoutSec 10)) { return $e } }
+function Get-InFront {
+  $w = Get-Last $state.win
+  $app = [string]$w.data.app
+  $site = ''
+  foreach ($id in ([string]$state.web -split '\|' | Where-Object { $_ })) {
+    $kind = ($id.Substring(15) -split '[_-]')[0]
+    if ($Browsers[$kind] -contains $app -and [string](Get-Last $id).data.url -match '^https?://([^/?#@]+)') { $site = $Matches[1] }
+  }
+  $touch = Get-Last $state.afk
+  if ($touch.data.status -eq 'afk' -and $Calls -notcontains $app -and $site -ne 'meet.google.com') { return @{ idle = $true } }
+  @{ app = $app; site = $site }
+}
+function Get-Key($n) { if ($n.idle) { 'idle' } else { "$($n.app)|$($n.site)" } }
+
+$nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+if ($Auto -and $nowMs - [double]$state.at -lt 285000) {
+  # Sent a moment ago: before the next time, Loop only hears of a new idle stretch or another app in front
+  if (-not $state.open) { return }
+  $found = $null
+  try {
+    $events = Invoke-RestMethod -Uri "$AW/buckets/$([Uri]::EscapeDataString($state.afk))/events?limit=10" -TimeoutSec 10
+    foreach ($e in $events) { if (-not $found -and $e.data.status -eq 'afk' -and [double]$e.duration -ge 15 + 60 * [double]$state.idle) { $found = (Get-Start $e).UtcDateTime.ToString('o') } }
+  } catch { }
+  # kept with a mark in front so it is read back as text, not as a date
+  if (-not $found -or $state.gap -eq "g$found") {
+    try {
+      $front = Get-InFront
+      if ((Get-Key $front) -ne $state.now) {
+        $said = Send-Json "$(Read-Text 'server')/api/worker/activity" @{ device = (Read-Text 'device'); now = $front } @{ Authorization = 'Bearer ' + (Read-Text 'auth') }
+        $state.open = [bool]$said.clockedIn; $state.now = Get-Key $front
+        Save-State
+      }
+    } catch { }
+    return
+  }
+  $state.gap = "g$found"
+}
+$state.at = $nowMs
+Save-State
+
 $loop = Read-Text 'server'
 $device = Read-Text 'device'
 $auth = @{ Authorization = 'Bearer ' + (Read-Text 'auth') }
@@ -58,6 +117,9 @@ catch {
   if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { 'Loop said no: this code does not work. Get a new one in Loop.' } else { "Couldn't reach Loop: " + $_.Exception.Message }
   return
 }
+$state.open = [bool]$plan.clockedIn
+if ($state.open -and @($plan.periods).Count -eq 0) { $state.at = 0 } # just clocked in: look again in a minute
+Save-State
 if (@($plan.periods).Count -eq 0) { 'OK: nothing to send right now (not clocked in).'; return }
 
 try { $buckets = Invoke-RestMethod -Uri "$AW/buckets/" -TimeoutSec 30; $pcName = (Invoke-RestMethod -Uri "$AW/info" -TimeoutSec 30).hostname }
@@ -67,6 +129,9 @@ function Find-Bucket($start) { $mine = $ids | Where-Object { $_ -eq "${start}_$p
 $win = Find-Bucket 'aw-watcher-window'
 $afk = Find-Bucket 'aw-watcher-afk'
 if (-not $win -or -not $afk) { 'ActivityWatch has just started. It will send in a few minutes.'; return }
+$state.afk = $afk; $state.win = $win
+if ($plan.idleMinutes) { $state.idle = [int]$plan.idleMinutes }
+Save-State
 $web = @()
 foreach ($id in $ids) {
   if ($id.StartsWith('aw-watcher-web-')) {
@@ -75,6 +140,10 @@ foreach ($id in $ids) {
   }
 }
 
+$state.web = (@($web | ForEach-Object { $_.id }) -join '|')
+$front = $null
+if ($state.open) { try { $front = Get-InFront; $state.now = Get-Key $front } catch { } }
+Save-State
 $days = @()
 foreach ($p in $plan.periods) {
   $start = $p.start; $end = $p.end
@@ -92,10 +161,14 @@ foreach ($p in $plan.periods) {
   }
   $apps = @(); foreach ($e in $r.apps) { $apps += , @([string]$e.data.app, [int][math]::Round($e.duration)) }
   $sites = @(); foreach ($e in $r.sites) { $sites += , @([string]$e.data.'$domain', [int][math]::Round($e.duration)) }
+  $endAt = if ($p.end -is [datetime]) { [DateTimeOffset]$p.end.ToUniversalTime() } else { [DateTimeOffset]::Parse([string]$p.end, $inv) }
   $days += @{
+    idle = (Get-IdleGaps $r.on $endAt (60 * $state.idle))
     day = [string]$p.day; active = [int][math]::Round((Get-Sum $r.on)); total = [int][math]::Round($total)
     first = $first.UtcDateTime.ToString('o'); last = $last.UtcDateTime.ToString('o'); apps = $apps; sites = $sites
   }
 }
-$saved = Send-Json "$loop/api/worker/activity" @{ device = $device; days = @($days) } $auth
+$saved = Send-Json "$loop/api/worker/activity" @{ device = $device; days = @($days); now = $front } $auth
+# Clocked out for being idle: the day ends earlier now, so send it once more
+if ($saved.again -and -not $Again) { & $PSCommandPath -Dir $Dir -Again; return }
 "OK: sent $($saved.saved) day(s) to Loop."

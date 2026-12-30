@@ -5,7 +5,7 @@ import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/permissions";
 import { hashCode, myClock, newCode } from "@/lib/activity";
-import { addDays, AWAY_REASONS, istDay, readName, shiftEnd } from "@/lib/activityRules";
+import { BREAKS, istDay, readName, shiftEnd } from "@/lib/activityRules";
 
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
 const bad = (error) => ({ ok: false, error });
@@ -33,11 +33,11 @@ export async function removeFromTrial(id) {
 }
 
 /** Closes whatever is open: now, or at its limit if that has passed. */
-async function closeShifts(id) {
+async function closeShifts(id, why = null) {
   const { data, error } = await db().from("activity_shifts").select("id, in_at, out_at").eq("member_id", id).is("out_at", null);
   if (error) return error;
   for (const s of data) {
-    const { error: e } = await db().from("activity_shifts").update({ out_at: new Date(Math.min(Date.now(), shiftEnd(s))).toISOString() }).eq("id", s.id).is("out_at", null);
+    const { error: e } = await db().from("activity_shifts").update({ out_at: new Date(Math.min(Date.now(), shiftEnd(s))).toISOString(), ended_by: why }).eq("id", s.id).is("out_at", null);
     if (e) return e;
   }
   return null;
@@ -56,6 +56,16 @@ export async function clockIn() {
     const { error } = await db().from("activity_shifts").insert({ member_id: me.id, day: istDay(now), in_at: new Date(now).toISOString() });
     if (error && error.code !== "23505") return bad("That didn't work. Try again.");
   }
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** The person themselves: a lunch break or a break. Nothing is counted until they press End break. */
+export async function takeBreak(kind) {
+  const me = await requireMember();
+  if (!Object.hasOwn(BREAKS, String(kind))) return bad("Pick one from the list.");
+  if (!(await myClock(me.id))?.since) return bad("Clock in first.");
+  if (await closeShifts(me.id, kind)) return bad("That didn't work. Try again.");
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -128,18 +138,5 @@ export async function stopSharing() {
   const { error } = await db().from("activity_people").update({ token_hash: null, agreed_at: null, last_seen_at: null }).eq("member_id", me.id);
   if (error) return bad(error.message);
   revalidatePath("/activity", "layout");
-  return { ok: true };
-}
-
-/** The person themselves: "I was on a shoot" for a day in the last week. An empty reason clears it. */
-export async function setAway(day, reason) {
-  const me = await requireMember();
-  const today = istDay();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today || day < addDays(today, -7)) return bad("Only the last 7 days can be changed.");
-  if (reason && !AWAY_REASONS.includes(reason)) return bad("Pick one from the list.");
-  const q = db().from("activity_away");
-  const { error } = reason ? await q.upsert({ member_id: me.id, day, reason }, { onConflict: "member_id,day" }) : await q.delete().eq("member_id", me.id).eq("day", day);
-  if (error) return bad(error.message);
-  revalidatePath("/activity");
   return { ok: true };
 }

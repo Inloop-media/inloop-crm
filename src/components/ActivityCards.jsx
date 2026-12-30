@@ -78,7 +78,7 @@ export function WeekBars({ days, href }) {
     <ol className="grid grid-cols-7 gap-2">
       {days.map((d) => (
         <li key={d.day}>
-          <Link href={href(d.day)} aria-label={`${d.name}: ${d.sum.total ? hm(d.sum.total) : d.away || "no data"}`} className="block rounded-2xl p-1.5 text-center transition hover:bg-panel-2">
+          <Link href={href(d.day)} aria-label={`${d.name}: ${d.sum.total ? hm(d.sum.total) : "no data"}`} className="block rounded-2xl p-1.5 text-center transition hover:bg-panel-2">
             <span className="flex h-36 flex-col justify-end gap-0.5">
               {d.sum.total ? (
                 [["hatch", d.sum.idle], [RATINGS[2].tone, d.sum.unproductive], [RATINGS[1].tone, d.sum.neutral], [RATINGS[0].tone, d.sum.productive]]
@@ -105,11 +105,11 @@ export const Block = ({ title, note, children, className = "" }) => (
   </section>
 );
 
-/** Admin only: the three pages of this section. */
+/** Admin only: the four pages of this section. */
 export function ActivityTabs({ on }) {
   return (
     <nav className="seg">
-      {[["/activity", "Activity"], ["/activity/apps", "Apps"], ["/activity/people", "People"]].map(([href, label]) => (
+      {[["/activity", "Activity"], ["/activity/live", "Live"], ["/activity/apps", "Apps"], ["/activity/people", "People"]].map(([href, label]) => (
         <Link key={href} href={href} data-on={on === href} className="seg-item">
           {label}
         </Link>

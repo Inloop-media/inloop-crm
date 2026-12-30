@@ -8,7 +8,7 @@ export const RATINGS = [
 ];
 export const ratingOf = (v) => RATINGS.find((r) => r.value === v) || RATINGS[1];
 
-export const AWAY_REASONS = ["On a shoot", "Client meeting", "Work away from the computer", "On leave"];
+export const BREAKS = { lunch: "Lunch break", break: "Break" };
 const LEAST = 60;
 export const UNKNOWN_SITE = "Browser (website not known)";
 
@@ -89,12 +89,18 @@ const isSiteName = (n) => n.includes(".") || n === "localhost";
 /** What a kind of team ("design", or "all") starts with: [{ kind, name }] */
 export const startList = (team) => Object.values(START[team] || {}).flat().map((name) => ({ kind: isSiteName(name) ? "site" : "app", name }));
 
+const squash = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+// "vscode", "vs code" and "Visual Studio Code" are one app, however it's typed
+const TYPED = new Map([...Object.values(SAME), ...Object.values(START).flatMap((t) => Object.values(t).flat()).filter((n) => !isSiteName(n))].map((n) => [squash(n), n]));
+for (const [k, n] of Object.entries(SAME)) TYPED.set(squash(k), n);
+for (const [k, n] of Object.entries({ premiere: "Premiere Pro", ps: "Photoshop", ppt: "PowerPoint", davinci: "DaVinci Resolve", msword: "Word", msexcel: "Excel", msteams: "Microsoft Teams" })) TYPED.set(k, n);
+
 /** What an admin typed → { kind, name }, the way computers report it. "https://www.canva.com/x" → canva.com, "photoshop" → Photoshop. Null: not usable. */
 export function readName(raw) {
   const s = String(raw || "").trim();
   const host = /\s/.test(s) ? "" : cleanSite(s.replace(/^https?:\/\//i, "").replace(/[/?#].*$/, ""));
   if (host && !/\.(exe|app)$/i.test(s)) return { kind: "site", name: host };
-  const name = cleanApp(s);
+  const name = TYPED.get(squash(s)) || cleanApp(s);
   // Time in a browser is counted by website, so the browser itself can't be rated
   return name && !BROWSERS.includes(name) ? { kind: "app", name } : null;
 }
@@ -160,6 +166,50 @@ export const addDays = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n *
 
 /** Someone who forgets to clock out is clocked out after this long, so an evening at home isn't counted. */
 export const MOST_HOURS = 10;
+const SILENT = 8 * 60e3; // the computer is heard from at least every 5 minutes
+/** One line for the Live page. p: { now_kind, now_name, now_at, last_seen_at, agreed_at, last: their latest stretch today } */
+export function statusOf(p, now = Date.now()) {
+  const last = p.last;
+  if (!p.agreed_at) return { tone: "off", text: "Hasn't agreed yet" };
+  if (!last) return { tone: "off", text: "Not clocked in" };
+  if (last.out_at || shiftEnd(last) <= now) {
+    if (BREAKS[last.ended_by]) return { tone: "break", text: BREAKS[last.ended_by], since: Date.parse(last.out_at) };
+    return { tone: "off", text: last.ended_by === "idle" ? "Clocked out, was idle" : "Clocked out", since: shiftEnd(last) };
+  }
+  const start = Date.parse(last.in_at);
+  const heard = Date.parse(p.last_seen_at) || 0;
+  if (heard < start || !p.now_kind) return now - start < SILENT ? { tone: "work", text: "Just clocked in", since: start } : { tone: "idle", text: "Clocked in, nothing from the computer", since: start };
+  if (now - heard > SILENT) return { tone: "idle", text: "Computer closed or offline", since: heard };
+  const since = Math.max(Date.parse(p.now_at) || start, start);
+  if (p.now_kind === "idle") return { tone: "idle", text: "Idle", since };
+  return { tone: "work", text: p.now_name ? `Using ${p.now_name}` : "At the computer", since };
+}
+
+/** What the sender says is in front → { now_kind, now_name }, names only. */
+export function readNow(now) {
+  if (!now || typeof now !== "object") return null;
+  if (now.idle) return { now_kind: "idle", now_name: "" };
+  const site = cleanSite(now.site);
+  if (site) return { now_kind: "site", now_name: site };
+  const app = cleanApp(now.app);
+  return { now_kind: "app", now_name: BROWSERS.includes(app) ? "a browser" : app };
+}
+
+/** No mouse or keyboard for this long: clocked out. */
+export const IDLE_MINUTES = 5;
+/**
+ * When an open stretch should end for being idle (ms), or null. gaps: [[from, to]] without any activity, from the computer.
+ * Only a gap that is still going or just ended counts: an old one found hours later must not take back work done since.
+ */
+export function idleEnd(shift, gaps, now = Date.now()) {
+  const least = IDLE_MINUTES * 60e3;
+  const starts = (Array.isArray(gaps) ? gaps : [])
+    .filter(Array.isArray)
+    .map(([a, b]) => [Date.parse(a), Math.min(Date.parse(b), now)])
+    .filter(([a, b]) => a >= Date.parse(shift.in_at) && b - a >= least && b >= now - 15 * 60e3)
+    .map(([a]) => a);
+  return starts.length ? Math.min(...starts) + least : null;
+}
 /** When a stretch ended, or will end by itself (ms). */
 export const shiftEnd = (s) => (s.out_at ? Date.parse(s.out_at) : Date.parse(s.in_at) + MOST_HOURS * 3600e3);
 

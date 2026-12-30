@@ -43,7 +43,7 @@ const PAGE_SCOPES = [
   ["/activity", []],
 ];
 const HOME = ["tasks", "leads", "requirements", "meetings"];
-const NEVER = ["announcements", "celebrations", "notifications"]; // handled by their popups and the bell
+const NEVER = ["announcements", "celebrations", "notifications", "clock"]; // handled by their popups and the bell
 
 function shows(path, scope) {
   if (!scope || scope === "all") return true;

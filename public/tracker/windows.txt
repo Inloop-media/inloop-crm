@@ -9,7 +9,7 @@ $LoopTask = 'Loop work activity'
 
 function Remove-LoopActivity {
   Unregister-ScheduledTask -TaskName $LoopTask -Confirm:$false -ErrorAction SilentlyContinue
-  foreach ($f in 'send.ps1', 'run.vbs', 'auth', 'server', 'device', 'log.txt') { Remove-Item -LiteralPath (Join-Path $LoopDir $f) -Force -ErrorAction SilentlyContinue }
+  foreach ($f in 'send.ps1', 'run.vbs', 'auth', 'server', 'device', 'state', 'log.txt') { Remove-Item -LiteralPath (Join-Path $LoopDir $f) -Force -ErrorAction SilentlyContinue }
   Remove-Item -LiteralPath $LoopDir -ErrorAction SilentlyContinue
   Write-Host 'Removed. This PC no longer sends anything to Loop.'
   Write-Host "ActivityWatch is still installed: uninstall it from Settings if you don't want it either."
@@ -36,13 +36,13 @@ function Install-LoopActivity {
   Write-Host $result.Trim()
   if ($result -like 'Loop said no*') { Remove-Item -LiteralPath (Join-Path $LoopDir 'auth') -Force; return }
 
-  # Runs through a tiny script so no window flashes up every 5 minutes
+  # Runs through a tiny script so no window flashes up every time
   $q = '""'
-  $line = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $q$send$q -Dir $q$LoopDir$q"
+  $line = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $q$send$q -Dir $q$LoopDir$q -Auto"
   $run = Join-Path $LoopDir 'run.vbs'
   [IO.File]::WriteAllText($run, "CreateObject(`"WScript.Shell`").Run `"$line`", 0, True", [Text.Encoding]::Unicode)
   $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$run`""
-  $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+  $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
   Register-ScheduledTask -TaskName $LoopTask -Action $action -Trigger $trigger -Settings $settings -Description 'Sends app and website times to Loop (inloophub.com) while clocked in.' -Force | Out-Null
   Write-Host 'Done. It now runs by itself every 5 minutes.'

@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import Icon from "@/components/Icon";
-import { AwayPicker } from "@/components/ActivityForms";
+import ActivityRefresh from "@/components/ActivityRefresh";
+import { BreakPicker } from "@/components/ActivityForms";
 import { ActivityTabs, ActivityTop, AppList, Before053, Block, TimeBar, WeekBars } from "@/components/ActivityCards";
 import { PeopleList } from "@/components/ReportCards";
 import { requireMember } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { listMembers } from "@/lib/leads";
-import { activityDays, activityRules, awayDays, canSeeActivityOf, finishedTasks, shiftsOf, trialPeople } from "@/lib/activity";
-import { addDays, addUp, hm, istDay, rater, shiftEnd, UNKNOWN_SITE } from "@/lib/activityRules";
+import { activityDays, activityRules, canSeeActivityOf, finishedTasks, shiftsOf, trialPeople } from "@/lib/activity";
+import { addDays, addUp, BREAKS, hm, istDay, rater, shiftEnd, UNKNOWN_SITE } from "@/lib/activityRules";
 
 export const metadata = { title: "Work activity" };
 export const dynamic = "force-dynamic";
@@ -59,7 +60,7 @@ export default async function ActivityPage({ searchParams }) {
   const mine = picked.id === me.id;
 
   const others = people.filter((p) => p.id !== picked.id).map((p) => p.id);
-  const [rows, rest, rules, away, tasks, shifts] = await Promise.all([activityDays([picked.id], from, to, { items: true }), activityDays(others, from, to), activityRules(), awayDays(picked.id, from, to), finishedTasks(picked.id, from, to), week ? [] : shiftsOf(picked.id, day, day)]);
+  const [rows, rest, rules, tasks, shifts] = await Promise.all([activityDays([picked.id], from, to, { items: true }), activityDays(others, from, to), activityRules(), finishedTasks(picked.id, from, to), week ? [] : shiftsOf(picked.id, day, day)]);
   const rate = rater(rules, picked.groups);
   const sum = addUp(rows, rate);
   const isSite = (it) => it.kind === "site" || it.name === UNKNOWN_SITE;
@@ -78,10 +79,14 @@ export default async function ActivityPage({ searchParams }) {
   const ends = rows.map((r) => r.last_at).filter(Boolean).sort();
   const status = inTrial.get(picked.id);
   const nowAt = new Date().getTime();
-  const clocked = shifts.map((s) => (shiftEnd(s) > nowAt ? `since ${clock(s.in_at)}` : `${clock(s.in_at)} to ${clock(shiftEnd(s))}${s.out_at ? "" : " (stopped by itself)"}`)).join(", ");
+  // Only a day that is still being counted gets newer totals
+  const running = shifts.find((s) => shiftEnd(s) > nowAt);
+  const updated = rows.map((r) => r.updated_at).sort().at(-1);
+  const clocked = shifts.map((s) => (shiftEnd(s) > nowAt ? `since ${clock(s.in_at)}` : `${clock(s.in_at)} to ${clock(shiftEnd(s))}${!s.out_at ? " (stopped by itself)" : s.ended_by === "idle" ? " (idle)" : BREAKS[s.ended_by] ? ` (${BREAKS[s.ended_by].toLowerCase()})` : ""}`)).join(", ");
 
   return (
     <div className="page">
+      {running && <ActivityRefresh at={updated || running.in_at} />}
       <ActivityTop
         eyebrow={week ? "Work activity · Week" : `Work activity · ${text(day, { weekday: "long" })}`}
         title={week ? `${text(from, { day: "numeric", month: "short" })} – ${text(to, { day: "numeric", month: "short" })}` : text(day, { day: "numeric", month: "long" })}
@@ -129,14 +134,10 @@ export default async function ActivityPage({ searchParams }) {
                 <p className="mt-2 text-[13px] text-muted">
                   {sum.total ? (week ? "at the computer this week" : `at the computer, ${clock(starts[0])} to ${clock(ends.at(-1))}`) : week || clocked ? "The computer was off, or the tracker hasn't sent anything yet. It doesn't mean no work was done." : "Not clocked in, so nothing was counted. It doesn't mean no work was done."}
                 </p>
+                {running && <p className="mt-1 text-[13px] text-muted">{updated ? `Updated ${clock(updated)}. New time comes in every 5 minutes.` : "The first time comes in within 5 minutes of clocking in."}</p>}
                 {clocked && <p className="mt-1 text-[13px] text-muted">Clocked in: {clocked}</p>}
               </div>
-              {!week &&
-                (mine && day >= addDays(today, -7) ? (
-                  <AwayPicker key={day} day={day} reason={away[day]} />
-                ) : (
-                  away[day] && <span className="chip">{away[day]}</span>
-                ))}
+              {mine && running && <BreakPicker />}
             </div>
             {sum.total > 0 && <TimeBar sum={sum} />}
           </section>
@@ -145,7 +146,7 @@ export default async function ActivityPage({ searchParams }) {
             <Block title="Day by day" note="Time at the computer. Open a day to see its apps.">
               <WeekBars
                 href={(d) => href({ view: "", day: d === today ? "" : d })}
-                days={Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((d) => ({ day: d, name: text(d, { weekday: "short" }), away: away[d], sum: addUp(rows.filter((r) => r.day === d), rate) }))}
+                days={Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((d) => ({ day: d, name: text(d, { weekday: "short" }), sum: addUp(rows.filter((r) => r.day === d), rate) }))}
               />
             </Block>
           )}
@@ -181,7 +182,6 @@ export default async function ActivityPage({ searchParams }) {
           </div>
           {mine && status.last_seen_at && (
             <p className="text-[13px] text-muted">
-              Last update {clock(status.last_seen_at)}.{" "}
               <Link href="/activity/setup" className="link">
                 What is shared, and how to stop
               </Link>

@@ -1,4 +1,4 @@
-// Loop work activity: sends today's totals from ActivityWatch on this Mac to Loop. Runs every 5 minutes.
+// Loop work activity: sends today's totals from ActivityWatch on this Mac to Loop. Sends every 5 minutes; looks every minute if the app in front changed or you went idle.
 // Leaves this Mac: app names, website names (canva.com, never the full link), and how many seconds each.
 // Never leaves this Mac: window and page titles, links, anything typed, screenshots.
 // Your code is in the file "auth" next to this one. To remove everything, see your Loop page.
@@ -42,15 +42,78 @@ function buildQuery(win, afk, web) {
   return lines.map((l) => l + ";");
 }
 
+// Stretches of 5 minutes or more with no activity, after the first activity: [[from, to]]
+function idleGaps(on, end, least) {
+  const out = [];
+  let t = null;
+  const iso = (ms) => new Date(ms).toISOString();
+  for (const [a, b] of on.map((e) => [Date.parse(e.timestamp), Date.parse(e.timestamp) + e.duration * 1000]).sort((x, y) => x[0] - y[0])) {
+    if (t !== null && a - t >= least) out.push([iso(t), iso(a)]);
+    t = Math.max(t === null ? b : t, b);
+  }
+  if (t !== null && end - t >= least) out.push([iso(t), iso(end)]);
+  return out;
+}
+
+// What is in front this minute: { idle } or { app, site }. The site is only its name, never the link.
+function inFront(state) {
+  const last = (id, n) => JSON.parse(sh(curl + q(AW + "/buckets/" + encodeURIComponent(id) + "/events?limit=" + n)));
+  const w = (last(state.win, 1)[0] || { data: {} }).data;
+  const app = w.app || "";
+  let url = w.url || "";
+  if (!url) for (const b of state.web || []) if (b.apps.includes(app)) url = ((last(b.id, 1)[0] || { data: {} }).data.url || "");
+  const site = /^https?:\/\/([^/?#@]+)/.exec(url);
+  const touch = last(state.afk, 1)[0];
+  if (touch && touch.data.status === "afk" && !CALLS.includes(app) && !(site && site[1] === "meet.google.com")) return { idle: true };
+  return { app, site: site ? site[1] : "" };
+}
+
+// argv: folder, and "auto" when it runs by itself. Nothing is printed when it isn't time to send.
 function run(argv) {
-  const dir = argv[0];
+  const first = send(argv[0], argv[1] === "auto");
+  return first === "again" ? send(argv[0], false) : first;
+}
+
+function send(dir, auto) {
   const read = (f) => sh("cat " + q(dir + "/" + f)).trim();
   const loop = read("server");
   const device = read("device");
   const auth = "-H @" + q(dir + "/auth") + " ";
 
+  let state = {};
+  const keep = () => sh("printf '%s' " + q(JSON.stringify(state)) + " > " + q(dir + "/state"));
+  try {
+    state = JSON.parse(read("state"));
+  } catch (e) {}
+  if (auto && Date.now() - (state.at || 0) < 285e3) {
+    // Sent a moment ago: before the next time, Loop only hears of a new idle stretch or another app in front
+    if (!state.open) return "";
+    let idle = null;
+    try {
+      const events = JSON.parse(sh(curl + q(AW + "/buckets/" + encodeURIComponent(state.afk) + "/events?limit=10")));
+      idle = events.find((e) => e.data.status === "afk" && e.duration >= (state.idle || 5) * 60 + 15);
+    } catch (e) {}
+    if (!idle || idle.timestamp === state.gap) {
+      try {
+        const now = inFront(state);
+        if (JSON.stringify(now) !== state.now) {
+          state.open = !!post(loop + "/api/worker/activity", { device, now }, auth).clockedIn;
+          state.now = JSON.stringify(now);
+          keep();
+        }
+      } catch (e) {}
+      return "";
+    }
+    state.gap = idle.timestamp;
+  }
+  state.at = Date.now();
+  keep();
+
   const plan = JSON.parse(sh(curl + auth + q(loop + "/api/worker/activity?device=" + device)));
   if (!plan.ok) return "Loop said no: " + plan.error;
+  state.open = !!plan.clockedIn;
+  if (state.open && !plan.periods.length) state.at = 0; // just clocked in: look again in a minute
+  keep();
   if (!plan.periods.length) return "OK: nothing to send right now (not clocked in).";
 
   let buckets;
@@ -66,6 +129,15 @@ function run(argv) {
   const afk = pick("aw-watcher-afk");
   if (!win || !afk) return "ActivityWatch has just started. It will send in a few minutes.";
   const web = ids.filter((id) => id.indexOf("aw-watcher-web-") === 0).map((id) => ({ id, apps: BROWSERS[id.slice(15).split(/[_-]/)[0]] || [] })).filter((b) => b.apps.length);
+  Object.assign(state, { afk, win, web, idle: plan.idleMinutes || 5 });
+  let now = null;
+  if (state.open) {
+    try {
+      now = inFront(state);
+      state.now = JSON.stringify(now);
+    } catch (e) {}
+  }
+  keep();
 
   const days = [];
   for (const p of plan.periods) {
@@ -81,10 +153,12 @@ function run(argv) {
       total: Math.round(sum(r.seen)),
       first: new Date(Math.min(...t.map((x) => x[0]))).toISOString(),
       last: new Date(Math.max(...t.map((x) => x[1]))).toISOString(),
+      idle: idleGaps(r.on, Date.parse(p.end), state.idle * 60e3),
       apps: r.apps.map((e) => [e.data.app, Math.round(e.duration)]),
       sites: r.sites.map((e) => [e.data["$domain"], Math.round(e.duration)]),
     });
   }
-  const saved = post(loop + "/api/worker/activity", { device, days }, auth);
+  const saved = post(loop + "/api/worker/activity", { device, days, now }, auth);
+  if (saved.again) return "again";
   return saved.ok ? "OK: sent " + saved.saved + " day(s) to Loop." : "Loop said no: " + saved.error;
 }

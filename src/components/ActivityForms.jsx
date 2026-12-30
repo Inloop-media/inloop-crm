@@ -1,7 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
-import { addApps, addToTrial, agreeAndGetCode, rateApp, removeApp, removeFromTrial, setAway, stopSharing } from "@/app/(crm)/activity/actions";
-import { AWAY_REASONS, RATINGS } from "@/lib/activityRules";
+import { addApps, addToTrial, agreeAndGetCode, rateApp, removeApp, removeFromTrial, stopSharing, takeBreak } from "@/app/(crm)/activity/actions";
+import { BREAKS, RATINGS } from "@/lib/activityRules";
 
 /** Runs a server action, keeps its error, says when it's busy. */
 function useAction() {
@@ -18,15 +18,17 @@ function useAction() {
 }
 const Err = ({ children }) => (children ? <p className="mt-2 text-[13px] text-rose-400">{children}</p> : null);
 
-/** On your own day: say why the computer has little to show. */
-export function AwayPicker({ day, reason }) {
+/** On your own day, while clocked in: go on a break. Coming back is the button in the top bar. */
+export function BreakPicker() {
   const { busy, error, run } = useAction();
   return (
     <div>
-      <select aria-label="Were you away from the computer?" className="field w-auto py-1.5 text-[13px]" value={reason || ""} disabled={busy} onChange={(e) => run(() => setAway(day, e.target.value))}>
-        <option value="">Away from the computer?</option>
-        {AWAY_REASONS.map((r) => (
-          <option key={r}>{r}</option>
+      <select aria-label="Take a break" className="field w-auto py-1.5 text-[13px]" value="" disabled={busy} onChange={(e) => e.target.value && run(() => takeBreak(e.target.value))}>
+        <option value="">{busy ? "One moment…" : "Take a break"}</option>
+        {Object.entries(BREAKS).map(([k, label]) => (
+          <option key={k} value={k}>
+            {label}
+          </option>
         ))}
       </select>
       <Err>{error}</Err>

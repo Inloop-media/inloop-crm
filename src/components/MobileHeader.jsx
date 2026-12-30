@@ -82,7 +82,7 @@ export default function MobileHeader(props) {
           <div className="flex-1">
             <Logo />
           </div>
-          {props.clock && <ClockButton {...props.clock} />}
+          {props.clock && <ClockButton since={props.clock.since} until={props.clock.until} onBreak={props.clock.onBreak} />}
           <PushSetup variant="bell" unread={props.unread} />
           <button onClick={() => setOpen(true)} aria-label="Profile">
             <Me initials={props.initials} />
