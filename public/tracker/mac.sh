@@ -18,7 +18,7 @@ remove() {
 setup() {
   say ""
   say "Loop work activity"
-  say "Sends: app names, website names and the time spent on each, in office hours."
+  say "Sends: app names, website names and the time spent on each, while you are clocked in."
   say "Never sends: page titles, links, anything you type, screenshots."
   say ""
   if ! curl -fsS -m 5 http://127.0.0.1:5600/api/0/info >/dev/null 2>&1; then

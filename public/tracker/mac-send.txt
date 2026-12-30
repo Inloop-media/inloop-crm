@@ -51,7 +51,7 @@ function run(argv) {
 
   const plan = JSON.parse(sh(curl + auth + q(loop + "/api/worker/activity?device=" + device)));
   if (!plan.ok) return "Loop said no: " + plan.error;
-  if (!plan.periods.length) return "OK: nothing to send right now (outside office hours).";
+  if (!plan.periods.length) return "OK: nothing to send right now (not clocked in).";
 
   let buckets;
   try {

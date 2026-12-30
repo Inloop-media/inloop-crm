@@ -1,6 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
-import { addToTrial, agreeAndGetCode, rateApp, removeFromTrial, saveHours, setAway, stopSharing } from "@/app/(crm)/activity/actions";
+import { addToTrial, agreeAndGetCode, rateApp, removeFromTrial, setAway, stopSharing } from "@/app/(crm)/activity/actions";
 import { AWAY_REASONS, RATINGS } from "@/lib/activityRules";
 
 /** Runs a server action, keeps its error, says when it's busy. */
@@ -96,45 +96,6 @@ export function RemovePerson({ id, name }) {
           Remove
         </button>
       )}
-      <Err>{error}</Err>
-    </div>
-  );
-}
-
-const DAYS = [["Mon", 1], ["Tue", 2], ["Wed", 3], ["Thu", 4], ["Fri", 5], ["Sat", 6], ["Sun", 0]];
-export function OfficeHours({ hours }) {
-  const { busy, error, run } = useAction();
-  const [h, setH] = useState(hours);
-  const [saved, setSaved] = useState(false);
-  const change = (patch) => {
-    setSaved(false);
-    setH({ ...h, ...patch });
-  };
-  return (
-    <div>
-      <div className="flex flex-wrap items-end gap-3">
-        <label>
-          <span className="label">From</span>
-          <input type="time" className="field w-auto" value={h.open} onChange={(e) => change({ open: e.target.value })} />
-        </label>
-        <label>
-          <span className="label">To</span>
-          <input type="time" className="field w-auto" value={h.close} onChange={(e) => change({ close: e.target.value })} />
-        </label>
-        <div role="group" aria-label="Working days" className="flex flex-wrap gap-1 pb-1">
-          {DAYS.map(([label, d]) => {
-            const on = h.days.includes(d);
-            return (
-              <button key={d} type="button" aria-pressed={on} onClick={() => change({ days: on ? h.days.filter((x) => x !== d) : [...h.days, d] })} className={`rounded-full border px-3 py-1.5 text-xs ${on ? "solid border-transparent" : "border-line text-muted"}`}>
-                {label}
-              </button>
-            );
-          })}
-        </div>
-        <button type="button" className="btn-primary" disabled={busy} onClick={() => run(() => saveHours(h), () => setSaved(true))}>
-          {busy ? "Saving…" : saved ? "Saved" : "Save"}
-        </button>
-      </div>
       <Err>{error}</Err>
     </div>
   );
@@ -252,6 +213,9 @@ export function MySetup({ agreed, connected }) {
               <CopyLine text={s.run} label="the setup line" />
               <p className="text-muted">When it asks for your code, paste this. It is shown only once, and it is only for you:</p>
               <CopyLine text={code} label="your code" />
+            </Step>
+            <Step n={4} title="Clock in when you start work">
+              <p className="text-muted">Refresh Loop: the button is at the top of every page. Nothing is counted until you press it, or after you clock out.</p>
             </Step>
           </ol>
         </section>

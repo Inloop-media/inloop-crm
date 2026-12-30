@@ -58,7 +58,7 @@ catch {
   if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { 'Loop said no: this code does not work. Get a new one in Loop.' } else { "Couldn't reach Loop: " + $_.Exception.Message }
   return
 }
-if (@($plan.periods).Count -eq 0) { 'OK: nothing to send right now (outside office hours).'; return }
+if (@($plan.periods).Count -eq 0) { 'OK: nothing to send right now (not clocked in).'; return }
 
 try { $buckets = Invoke-RestMethod -Uri "$AW/buckets/" -TimeoutSec 30; $pcName = (Invoke-RestMethod -Uri "$AW/info" -TimeoutSec 30).hostname }
 catch { "ActivityWatch isn't running. Open it, then try again."; return }

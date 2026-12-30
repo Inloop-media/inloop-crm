@@ -9,6 +9,7 @@ import FeedbackNote from "@/components/FeedbackNote";
 import Celebration from "@/components/Celebration";
 import AnnouncementPopup from "@/components/AnnouncementPopup";
 import { unseenAnnouncements } from "@/lib/announcements";
+import ClockButton from "@/components/ClockButton";
 import LiveRefresh from "@/components/LiveRefresh";
 import PasteLists from "@/components/PasteLists";
 import { unreadCounts } from "@/lib/chat";
@@ -21,7 +22,7 @@ import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { unreadNotifications } from "@/lib/notifications";
 import { listFeeds } from "@/lib/leads";
-import { canSeeActivityOf, trialIds } from "@/lib/activity";
+import { canSeeActivityOf, myClock, trialIds } from "@/lib/activity";
 import {
   canAssign,
   canAssignTasks,
@@ -86,7 +87,7 @@ export default async function CrmLayout({ children }) {
     ).catch(() => ({}));
     return Object.values(unread).reduce((n, c) => n + c, 0);
   };
-  const [tasksCount, feeds, reqs, briefCount, brandMsgs, feedbackCount, theme, celebrations, announcements, leadCount, chatCount, unread, trial] = await Promise.all([
+  const [tasksCount, feeds, reqs, briefCount, brandMsgs, feedbackCount, theme, celebrations, announcements, leadCount, chatCount, unread, [trial, clock]] = await Promise.all([
     taskBadge(me).catch(() => 0),
     listFeeds(me).catch(() => []),
     requirementCounts(me.id).catch(() => ({ badge: 0 })),
@@ -99,7 +100,9 @@ export default async function CrmLayout({ children }) {
     canSeeLeads(me) ? newLeadsBadge(me).catch(() => 0) : 0,
     chatUnread(me).catch(() => 0),
     unreadNotifications(me.id).catch(() => []),
-    trialIds().catch(() => []),
+    trialIds()
+      .then(async (ids) => [ids, ids.includes(me.id) ? await myClock(me.id).catch(() => null) : null])
+      .catch(() => [[], null]),
   ]);
   // Sidebar groups: your work, sales, clients, admin
   const main = [{ href: "/", label: "Overview", icon: "home" }];
@@ -165,12 +168,13 @@ export default async function CrmLayout({ children }) {
 
   return (
     <div className="min-h-svh md:flex md:h-svh md:flex-col md:gap-2.5 md:p-2.5">
-      <MobileHeader {...profile} unread={unread} />
+      <MobileHeader {...profile} unread={unread} clock={clock} />
       <TopBar
         logo={<Logo />}
         search={canSeeLeads(me)}
         right={
           <>
+            {clock && <ClockButton {...clock} />}
             <ThemeToggle initial={theme} variant="icon" />
             <PushSetup variant="circle" unread={unread} />
             <AvatarMenu {...profile} />

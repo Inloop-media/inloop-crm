@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { unstable_cache } from "next/cache";
 import { db } from "@/lib/supabase/server";
 import { isAdmin, myTeam } from "@/lib/permissions";
-import { HOURS } from "@/lib/activityRules";
+import { addDays, istDay, shiftEnd } from "@/lib/activityRules";
 
 // Work activity (trial): the day's app and website totals from people's laptops. See migration 053 for what is kept.
 // People see their own; whoever heads a group sees the people in it; admins see everyone in the trial.
@@ -34,9 +34,21 @@ export async function trialPeople() {
   return { people: data };
 }
 
-export async function officeHours() {
-  const { data } = await db().from("app_settings").select("value").eq("key", "activity_hours").maybeSingle();
-  return { ...HOURS, ...(data?.value || {}) };
+/** Every clock-in between two days, earliest first. */
+export async function shiftsOf(id, from, to) {
+  const { data, error } = await db().from("activity_shifts").select("id, day, in_at, out_at").eq("member_id", id).gte("day", from).lte("day", to).order("in_at");
+  if (missing(error)) return []; // before migration 054
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+/** The button in the top bar: null when this person hasn't agreed to the trial, else { since, until } ({} when not clocked in). */
+export async function myClock(id) {
+  const today = istDay();
+  const [{ data: person }, shifts] = await Promise.all([db().from("activity_people").select("agreed_at").eq("member_id", id).maybeSingle(), shiftsOf(id, addDays(today, -1), today)]);
+  if (!person?.agreed_at) return null;
+  const open = shifts.find((s) => !s.out_at && shiftEnd(s) > Date.now());
+  return open ? { since: open.in_at, until: new Date(shiftEnd(open)).toISOString() } : {};
 }
 
 export async function activityRules() {
@@ -83,4 +95,5 @@ export async function clearOldActivity(now = Date.now()) {
   const day = new Date(now - KEEP_DAYS * 864e5).toISOString().slice(0, 10);
   await db().from("activity_days").delete().lt("day", day);
   await db().from("activity_away").delete().lt("day", day);
+  await db().from("activity_shifts").delete().lt("day", day);
 }

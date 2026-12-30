@@ -18,7 +18,7 @@ function Remove-LoopActivity {
 function Install-LoopActivity {
   Write-Host ''
   Write-Host 'Loop work activity'
-  Write-Host 'Sends: app names, website names and the time spent on each, in office hours.'
+  Write-Host 'Sends: app names, website names and the time spent on each, while you are clocked in.'
   Write-Host 'Never sends: page titles, links, anything you type, screenshots.'
   Write-Host ''
   try { Invoke-RestMethod -Uri 'http://127.0.0.1:5600/api/0/info' -TimeoutSec 5 | Out-Null }
@@ -44,7 +44,7 @@ function Install-LoopActivity {
   $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$run`""
   $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-  Register-ScheduledTask -TaskName $LoopTask -Action $action -Trigger $trigger -Settings $settings -Description 'Sends app and website times to Loop (inloophub.com) in office hours.' -Force | Out-Null
+  Register-ScheduledTask -TaskName $LoopTask -Action $action -Trigger $trigger -Settings $settings -Description 'Sends app and website times to Loop (inloophub.com) while clocked in.' -Force | Out-Null
   Write-Host 'Done. It now runs by itself every 15 minutes.'
 }
 

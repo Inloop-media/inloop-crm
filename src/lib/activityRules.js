@@ -49,7 +49,7 @@ export function cleanSite(raw) {
  */
 export function tidyItems(apps, sites) {
   const add = (map, name, s) => name && s > 0 && map.set(name, (map.get(name) || 0) + s);
-  const list = (v) => (Array.isArray(v) ? v.slice(0, 500) : []).filter(Array.isArray).map(([n, s]) => [n, Number(s)]).filter(([, s]) => Number.isFinite(s) && s > 0);
+  const list = (v) => (Array.isArray(v) ? v.slice(0, 3000) : []).filter(Array.isArray).map(([n, s]) => [n, Number(s)]).filter(([, s]) => Number.isFinite(s) && s > 0);
   const byApp = new Map();
   const bySite = new Map();
   for (const [n, s] of list(apps)) add(byApp, cleanApp(n), s);
@@ -137,29 +137,32 @@ export function hm(s) {
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`;
 }
 
-/* ------------------------------ office hours ------------------------------ */
+/* ------------------------------ clock in and out ------------------------------ */
 
-export const HOURS = { open: "10:00", close: "19:00", days: [1, 2, 3, 4, 5, 6] }; // Monday to Saturday
 const IST = 330 * 60 * 1000;
 export const istDay = (t = Date.now()) => new Date(t + IST).toISOString().slice(0, 10);
 export const addDays = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
-export const worksOn = (hours, day) => hours.days.includes(new Date(`${day}T12:00:00Z`).getUTCDay());
-export const at = (day, time) => Date.parse(`${day}T${time}:00+05:30`);
+
+/** Someone who forgets to clock out is clocked out after this long, so an evening at home isn't counted. */
+export const MOST_HOURS = 10;
+/** When a stretch ended, or will end by itself (ms). */
+export const shiftEnd = (s) => (s.out_at ? Date.parse(s.out_at) : Date.parse(s.in_at) + MOST_HOURS * 3600e3);
 
 /**
- * The stretches a computer should send now: today's office hours so far, plus any of the last 3 days it didn't finish
- * (it was offline). Never anything from before the person agreed. have: { day: updated_at } for this computer.
+ * The stretches a computer should send now: every clock-in of a day that has something new. A day is saved as a whole,
+ * so all its stretches go together. Never anything from before the person agreed. have: { day: updated_at } for this computer.
  */
-export function periodsFor({ hours, agreedAt, have = {}, now = Date.now() }) {
+export function periodsFor({ shifts, agreedAt, have = {}, now = Date.now() }) {
+  const days = new Map();
+  for (const s of shifts) days.set(s.day, [...(days.get(s.day) || []), s]);
   const out = [];
-  for (let back = 3; back >= 0; back--) {
-    const day = addDays(istDay(now), -back);
-    const close = at(day, hours.close);
-    const start = Math.max(at(day, hours.open), Date.parse(agreedAt));
-    const end = Math.min(now, close);
-    if (!worksOn(hours, day) || end - start < 60e3) continue;
-    if (have[day] && Date.parse(have[day]) >= close) continue; // that day is finished
-    out.push({ day, start: new Date(start).toISOString(), end: new Date(end).toISOString() });
+  for (const [day, list] of [...days].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (have[day] && Date.parse(have[day]) >= Math.max(...list.map(shiftEnd))) continue; // that day is finished
+    for (const s of [...list].sort((a, b) => Date.parse(a.in_at) - Date.parse(b.in_at))) {
+      const start = Math.max(Date.parse(s.in_at), Date.parse(agreedAt));
+      const end = Math.min(now, shiftEnd(s));
+      if (end - start >= 60e3) out.push({ day, start: new Date(start).toISOString(), end: new Date(end).toISOString() });
+    }
   }
   return out;
 }

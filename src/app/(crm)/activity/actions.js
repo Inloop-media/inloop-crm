@@ -4,12 +4,11 @@ import { revalidatePath, updateTag } from "next/cache";
 import { requireMember } from "@/lib/auth";
 import { db } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/permissions";
-import { hashCode, newCode } from "@/lib/activity";
-import { addDays, AWAY_REASONS, istDay } from "@/lib/activityRules";
+import { hashCode, myClock, newCode } from "@/lib/activity";
+import { addDays, AWAY_REASONS, istDay, shiftEnd } from "@/lib/activityRules";
 
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ""));
 const bad = (error) => ({ ok: false, error });
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Admin: put someone in the trial. Nothing is tracked until they agree on their own page. */
 export async function addToTrial(id) {
@@ -33,15 +32,39 @@ export async function removeFromTrial(id) {
   return { ok: true };
 }
 
-/** Admin: office hours. Nothing outside them is sent. */
-export async function saveHours({ open, close, days } = {}) {
-  await requireMember(isAdmin);
-  if (!TIME.test(open) || !TIME.test(close) || open >= close) return bad("The closing time has to be after the opening time.");
-  const list = [...new Set((Array.isArray(days) ? days : []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))];
-  if (!list.length) return bad("Pick at least one day.");
-  const { error } = await db().from("app_settings").upsert({ key: "activity_hours", value: { open, close, days: list }, updated_at: new Date().toISOString() });
-  if (error) return bad(error.message);
-  revalidatePath("/activity", "layout");
+/** Closes whatever is open: now, or at its limit if that has passed. */
+async function closeShifts(id) {
+  const { data, error } = await db().from("activity_shifts").select("id, in_at, out_at").eq("member_id", id).is("out_at", null);
+  if (error) return error;
+  for (const s of data) {
+    const { error: e } = await db().from("activity_shifts").update({ out_at: new Date(Math.min(Date.now(), shiftEnd(s))).toISOString() }).eq("id", s.id).is("out_at", null);
+    if (e) return e;
+  }
+  return null;
+}
+
+/** The person themselves: work starts. Their computer's time counts from now. */
+export async function clockIn() {
+  const me = await requireMember();
+  const { data: row } = await db().from("activity_people").select("agreed_at").eq("member_id", me.id).maybeSingle();
+  if (!row?.agreed_at) return bad("Open Work activity and agree first.");
+  const clock = await myClock(me.id);
+  if (!clock?.since) {
+    const left = await closeShifts(me.id); // one from another day that was never clocked out
+    if (left) return bad("That didn't work. Try again.");
+    const now = Date.now();
+    const { error } = await db().from("activity_shifts").insert({ member_id: me.id, day: istDay(now), in_at: new Date(now).toISOString() });
+    if (error && error.code !== "23505") return bad("That didn't work. Try again.");
+  }
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** The person themselves: work ends. */
+export async function clockOut() {
+  const me = await requireMember();
+  if (await closeShifts(me.id)) return bad("That didn't work. Try again.");
+  revalidatePath("/", "layout");
   return { ok: true };
 }
 
@@ -74,6 +97,7 @@ export async function agreeAndGetCode(agreed) {
 /** The person themselves: stop. The code is thrown away, so nothing more is accepted. */
 export async function stopSharing() {
   const me = await requireMember();
+  await closeShifts(me.id);
   const { error } = await db().from("activity_people").update({ token_hash: null, agreed_at: null, last_seen_at: null }).eq("member_id", me.id);
   if (error) return bad(error.message);
   revalidatePath("/activity", "layout");

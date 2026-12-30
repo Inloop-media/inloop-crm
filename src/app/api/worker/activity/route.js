@@ -1,5 +1,5 @@
 import { db } from "@/lib/supabase/server";
-import { hashCode, officeHours } from "@/lib/activity";
+import { hashCode, shiftsOf } from "@/lib/activity";
 import { addDays, istDay, periodsFor, tidyItems } from "@/lib/activityRules";
 
 // The sender on each person's laptop (public/tracker). GET: which stretches of time to send. POST: their totals.
@@ -17,12 +17,12 @@ async function personFor(request) {
 
 async function openPeriods(person, device) {
   const today = istDay();
-  const [hours, { data, error }] = await Promise.all([
-    officeHours(),
+  const [shifts, { data, error }] = await Promise.all([
+    shiftsOf(person.member_id, addDays(today, -3), today),
     db().from("activity_days").select("day, updated_at").eq("member_id", person.member_id).eq("device", device).gte("day", addDays(today, -3)),
   ]);
   if (error) throw new Error(error.message);
-  return periodsFor({ hours, agreedAt: person.agreed_at, have: Object.fromEntries(data.map((r) => [r.day, r.updated_at])) });
+  return periodsFor({ shifts, agreedAt: person.agreed_at, have: Object.fromEntries(data.map((r) => [r.day, r.updated_at])) });
 }
 
 export async function GET(request) {
@@ -46,19 +46,30 @@ export async function POST(request) {
   }
   if (!DEVICE.test(body?.device || "") || !Array.isArray(body.days)) return no(400, "bad request");
 
-  // Only days that are open for this computer, and never more time than that day's office hours hold
-  const open = new Map((await openPeriods(person, body.device)).map((p) => [p.day, p]));
+  // Only days that are open for this computer, never more time than that day was clocked in for.
+  // Each clock-in arrives on its own; a day is saved as their sum.
+  const most = new Map();
+  for (const p of await openPeriods(person, body.device)) most.set(p.day, (most.get(p.day) || 60) + Math.ceil((Date.parse(p.end) - Date.parse(p.start)) / 1000));
   const now = new Date().toISOString();
+  const secs = (v) => Math.max(Number(v) || 0, 0);
+  const time = (v) => (Number.isNaN(Date.parse(v)) ? [] : [new Date(v).toISOString()]);
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const sums = new Map();
+  for (const d of body.days.slice(0, 80)) {
+    if (!most.has(d?.day)) continue;
+    const s = sums.get(d.day) || sums.set(d.day, { active: 0, total: 0, times: [], apps: [], sites: [] }).get(d.day);
+    s.active += secs(d.active);
+    s.total += secs(d.total);
+    s.times.push(...time(d.first), ...time(d.last));
+    s.apps.push(...list(d.apps));
+    s.sites.push(...list(d.sites));
+  }
   const rows = new Map();
-  for (const d of body.days.slice(0, 4)) {
-    const p = open.get(d?.day);
-    if (!p) continue;
-    const most = Math.ceil((Date.parse(p.end) - Date.parse(p.start)) / 1000) + 60;
-    const secs = (v) => Math.round(Math.min(Math.max(Number(v) || 0, 0), most));
-    const total = secs(d.total);
+  for (const [day, s] of sums) {
+    const total = Math.round(Math.min(s.total, most.get(day)));
     if (!total) continue;
-    const time = (v) => (Number.isNaN(Date.parse(v)) ? null : new Date(v).toISOString());
-    rows.set(d.day, { member_id: person.member_id, day: d.day, device: body.device, active_s: Math.min(secs(d.active), total), total_s: total, first_at: time(d.first), last_at: time(d.last), items: tidyItems(d.apps, d.sites), updated_at: now });
+    s.times.sort();
+    rows.set(day, { member_id: person.member_id, day, device: body.device, active_s: Math.min(Math.round(s.active), total), total_s: total, first_at: s.times[0] || null, last_at: s.times.at(-1) || null, items: tidyItems(s.apps, s.sites), updated_at: now });
   }
   if (rows.size) {
     const { error } = await db().from("activity_days").upsert([...rows.values()], { onConflict: "member_id,day,device" });

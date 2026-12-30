@@ -7,8 +7,8 @@ import { PeopleList } from "@/components/ReportCards";
 import { requireMember } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { listMembers } from "@/lib/leads";
-import { activityDays, activityRules, awayDays, canSeeActivityOf, finishedTasks, trialPeople } from "@/lib/activity";
-import { addDays, addUp, hm, istDay, rater, UNKNOWN_SITE } from "@/lib/activityRules";
+import { activityDays, activityRules, awayDays, canSeeActivityOf, finishedTasks, shiftsOf, trialPeople } from "@/lib/activity";
+import { addDays, addUp, hm, istDay, rater, shiftEnd, UNKNOWN_SITE } from "@/lib/activityRules";
 
 export const metadata = { title: "Work activity" };
 export const dynamic = "force-dynamic";
@@ -59,7 +59,7 @@ export default async function ActivityPage({ searchParams }) {
   const mine = picked.id === me.id;
 
   const others = people.filter((p) => p.id !== picked.id).map((p) => p.id);
-  const [rows, rest, rules, away, tasks] = await Promise.all([activityDays([picked.id], from, to, { items: true }), activityDays(others, from, to), activityRules(), awayDays(picked.id, from, to), finishedTasks(picked.id, from, to)]);
+  const [rows, rest, rules, away, tasks, shifts] = await Promise.all([activityDays([picked.id], from, to, { items: true }), activityDays(others, from, to), activityRules(), awayDays(picked.id, from, to), finishedTasks(picked.id, from, to), week ? [] : shiftsOf(picked.id, day, day)]);
   const rate = rater(rules, picked.groups);
   const sum = addUp(rows, rate);
   const isSite = (it) => it.kind === "site" || it.name === UNKNOWN_SITE;
@@ -77,13 +77,15 @@ export default async function ActivityPage({ searchParams }) {
   const starts = rows.map((r) => r.first_at).filter(Boolean).sort();
   const ends = rows.map((r) => r.last_at).filter(Boolean).sort();
   const status = inTrial.get(picked.id);
+  const nowAt = new Date().getTime();
+  const clocked = shifts.map((s) => (shiftEnd(s) > nowAt ? `since ${clock(s.in_at)}` : `${clock(s.in_at)} to ${clock(shiftEnd(s))}${s.out_at ? "" : " (stopped by itself)"}`)).join(", ");
 
   return (
     <div className="page">
       <ActivityTop
         eyebrow={week ? "Work activity · Week" : `Work activity · ${text(day, { weekday: "long" })}`}
         title={week ? `${text(from, { day: "numeric", month: "short" })} – ${text(to, { day: "numeric", month: "short" })}` : text(day, { day: "numeric", month: "long" })}
-        sub="Only time at the computer in office hours. It says nothing about shoots, meetings or how good the work is."
+        sub="Only time at the computer between clocking in and out. It says nothing about shoots, meetings or how good the work is."
         right={
           <>
             {admin && <ActivityTabs on="/activity" />}
@@ -125,8 +127,9 @@ export default async function ActivityPage({ searchParams }) {
                 <h2 className="text-[15px] font-medium">{picked.name}</h2>
                 <p className="mt-2 text-[52px] font-light leading-none tracking-[-0.04em] tabular-nums">{sum.total ? hm(sum.total) : "No data"}</p>
                 <p className="mt-2 text-[13px] text-muted">
-                  {sum.total ? (week ? "at the computer this week" : `at the computer, ${clock(starts[0])} to ${clock(ends.at(-1))}`) : "The computer was off, or the tracker wasn't running. It doesn't mean no work was done."}
+                  {sum.total ? (week ? "at the computer this week" : `at the computer, ${clock(starts[0])} to ${clock(ends.at(-1))}`) : week || clocked ? "The computer was off, or the tracker hasn't sent anything yet. It doesn't mean no work was done." : "Not clocked in, so nothing was counted. It doesn't mean no work was done."}
                 </p>
+                {clocked && <p className="mt-1 text-[13px] text-muted">Clocked in: {clocked}</p>}
               </div>
               {!week &&
                 (mine && day >= addDays(today, -7) ? (

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import Logo from "@/components/Logo";
 import Icon from "@/components/Icon";
+import ClockButton from "@/components/ClockButton";
 import PushSetup from "@/components/PushSetup";
 import ConnectCalendar from "@/components/ConnectCalendar";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -81,6 +82,7 @@ export default function MobileHeader(props) {
           <div className="flex-1">
             <Logo />
           </div>
+          {props.clock && <ClockButton {...props.clock} />}
           <PushSetup variant="bell" unread={props.unread} />
           <button onClick={() => setOpen(true)} aria-label="Profile">
             <Me initials={props.initials} />
