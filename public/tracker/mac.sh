@@ -56,12 +56,12 @@ setup() {
     <string>/usr/bin/osascript -l JavaScript "\$0/send.js" "\$0" &gt; "\$0/log.txt" 2&gt;&amp;1</string>
     <string>$DIR</string>
   </array>
-  <key>StartInterval</key><integer>900</integer>
+  <key>StartInterval</key><integer>300</integer>
   <key>RunAtLoad</key><true/>
 </dict></plist>
 PL
   launchctl bootout "gui/$(id -u)/$NAME" 2>/dev/null
-  if launchctl bootstrap "gui/$(id -u)" "$PLIST"; then say "Done. It now runs by itself every 15 minutes."; else say "Couldn't start it by itself. Tell the Loop admin."; exit 1; fi
+  if launchctl bootstrap "gui/$(id -u)" "$PLIST"; then say "Done. It now runs by itself every 5 minutes."; else say "Couldn't start it by itself. Tell the Loop admin."; exit 1; fi
 }
 
 if [ "${1:-}" = "remove" ]; then remove; else setup; fi

@@ -39,7 +39,7 @@ const PAGE_SCOPES = [
   ["/feedback", []],
   // The live daily report rebuilds from every task, lead and meeting: open it again to see the latest
   ["/reports", []],
-  // Laptops send new totals every 15 minutes, not on a ping
+  // Laptops send new totals every 5 minutes, not on a ping
   ["/activity", []],
 ];
 const HOME = ["tasks", "leads", "requirements", "meetings"];

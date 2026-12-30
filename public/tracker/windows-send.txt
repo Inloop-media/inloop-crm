@@ -1,4 +1,4 @@
-# Loop work activity: sends today's totals from ActivityWatch on this PC to Loop. Runs every 15 minutes.
+# Loop work activity: sends today's totals from ActivityWatch on this PC to Loop. Runs every 5 minutes.
 # Leaves this PC: app names, website names (canva.com, never the full link), and how many seconds each.
 # Never leaves this PC: window and page titles, links, anything typed, screenshots.
 # Your code is in the file "auth" next to this one. To remove everything, see your Loop page.

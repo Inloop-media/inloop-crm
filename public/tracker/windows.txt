@@ -36,16 +36,16 @@ function Install-LoopActivity {
   Write-Host $result.Trim()
   if ($result -like 'Loop said no*') { Remove-Item -LiteralPath (Join-Path $LoopDir 'auth') -Force; return }
 
-  # Runs through a tiny script so no window flashes up every 15 minutes
+  # Runs through a tiny script so no window flashes up every 5 minutes
   $q = '""'
   $line = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $q$send$q -Dir $q$LoopDir$q"
   $run = Join-Path $LoopDir 'run.vbs'
   [IO.File]::WriteAllText($run, "CreateObject(`"WScript.Shell`").Run `"$line`", 0, True", [Text.Encoding]::Unicode)
   $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$run`""
-  $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)
+  $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
   Register-ScheduledTask -TaskName $LoopTask -Action $action -Trigger $trigger -Settings $settings -Description 'Sends app and website times to Loop (inloophub.com) while clocked in.' -Force | Out-Null
-  Write-Host 'Done. It now runs by itself every 15 minutes.'
+  Write-Host 'Done. It now runs by itself every 5 minutes.'
 }
 
 if ($env:LOOP_REMOVE) { Remove-LoopActivity } else { Install-LoopActivity }
